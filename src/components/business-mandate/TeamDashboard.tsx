@@ -1,13 +1,23 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Bell,
   CheckCircle2,
   ChevronDown,
+  ExternalLink,
   FileText,
   Film,
+  Lock,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -18,14 +28,16 @@ import {
   formatBytes,
   resolveVideoExtension,
   type ProblemStatement,
+  type TeamUpdate,
 } from "@/data/businessMandateCases";
-import PracticeCases from "./PracticeCases";
+import ProblemStatementsShowcase from "./ProblemStatementsShowcase";
 import styles from "./mandate.module.css";
 
 const sections = [
   ["rules", "Rules & guidelines"],
   ["problems", "Problem statements"],
   ["submission", "Submission"],
+  ["updates", "Updates"],
   ["results", "Results"],
 ] as const;
 
@@ -42,6 +54,13 @@ const checklist = [
   "Team",
 ];
 
+const updateCategoryLabel = new Map<TeamUpdate["category"], string>([
+  ["announcement", "Announcement"],
+  ["problem_statements", "Problem Statements"],
+  ["deadline", "Schedule & Deadline"],
+  ["results", "Results"],
+]);
+
 export type TeamSubmissionSummary = {
   problemStatementCode: string | null;
   problemStatementTitle: string | null;
@@ -55,6 +74,7 @@ export default function TeamDashboard({
   children,
   teamId,
   problemStatements,
+  updates = [],
   submission,
   submissionUnavailable,
   roundOneResult,
@@ -62,6 +82,7 @@ export default function TeamDashboard({
   children: ReactNode;
   teamId: string;
   problemStatements: ProblemStatement[];
+  updates?: TeamUpdate[];
   submission: TeamSubmissionSummary | null;
   submissionUnavailable: boolean;
   roundOneResult: "qualified" | "not_qualified" | "pending" | "unavailable";
@@ -99,10 +120,12 @@ export default function TeamDashboard({
 
   const activeSubmission = savedSubmission ?? submission;
   const hasSubmission = Boolean(activeSubmission);
+  const statementsOpen = problemStatements.length > 0;
   const deckPath = activeSubmission?.deckPath ?? `${teamId}/pitch-deck.pdf`;
   const selectedStatement = problemStatements.find(
     (item) => item.code === selectedCode,
   );
+  const latestUpdate = updates[0] ?? null;
 
   useEffect(() => {
     if (!videoFile) {
@@ -146,7 +169,8 @@ export default function TeamDashboard({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (uploading || hasSubmission || submissionUnavailable) return;
+    if (uploading || hasSubmission || submissionUnavailable || !statementsOpen)
+      return;
 
     setFormError("");
 
@@ -346,6 +370,40 @@ export default function TeamDashboard({
         </div>
       </header>
       {children}
+
+      {latestUpdate && (
+        <div
+          data-mandate-box
+          className={`${styles.sectionBox} mt-5 flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6`}
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <Bell
+              aria-hidden="true"
+              className="mt-0.5 h-4 w-4 shrink-0 text-white/80"
+            />
+            <div className="min-w-0 text-sm">
+              <p className="font-semibold text-white">
+                {latestUpdate.title}
+                <span className="ml-2 rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-white/80">
+                  {updateCategoryLabel.get(latestUpdate.category) ??
+                    "Announcement"}
+                </span>
+              </p>
+              <p className="mt-1 line-clamp-2 text-xs leading-5 text-white/70">
+                {latestUpdate.message}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => selectSection("updates")}
+            className="shrink-0 rounded-lg border border-white/25 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
+          >
+            All updates ({updates.length})
+          </button>
+        </div>
+      )}
+
       <nav
         aria-label="Team dashboard sections"
         className="my-5 flex flex-wrap gap-2"
@@ -356,9 +414,14 @@ export default function TeamDashboard({
             key={id}
             onClick={() => selectSection(id)}
             aria-pressed={section === id}
-            className={`rounded-lg border px-3 py-2 text-sm transition ${section === id ? "border-white/35 bg-white/15 text-white" : "border-white/10 text-white/65 hover:border-white/35 hover:text-white"}`}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm transition ${section === id ? "border-white/35 bg-white/15 text-white" : "border-white/10 text-white/65 hover:border-white/35 hover:text-white"}`}
           >
             {title}
+            {id === "updates" && updates.length > 0 && (
+              <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                {updates.length}
+              </span>
+            )}
           </button>
         ))}
       </nav>
@@ -416,15 +479,19 @@ export default function TeamDashboard({
               Problem statements
             </h2>
             <p className="mt-2 text-sm text-white/65">
-              Select one problem statement for your Round 1 pitch deck.
+              {statementsOpen
+                ? "Select one official problem statement for your Round 1 pitch deck."
+                : "Official problem statements will be uploaded shortly. Explore sample practice cases below in the meantime."}
             </p>
-            <PracticeCases
-              cases={problemStatements}
+            <ProblemStatementsShowcase
+              officialStatements={problemStatements}
               selectedCode={
                 activeSubmission?.problemStatementCode ?? selectedCode
               }
               onSelectCase={
-                hasSubmission ? undefined : selectCaseForSubmission
+                hasSubmission || !statementsOpen
+                  ? undefined
+                  : selectCaseForSubmission
               }
             />
           </>
@@ -567,6 +634,27 @@ export default function TeamDashboard({
               <p role="alert" className="mt-5 text-sm text-red-300">
                 Could not check your submission. Refresh the page and try again.
               </p>
+            ) : !statementsOpen ? (
+              <div className="mt-6 rounded-2xl border border-dashed border-white/25 bg-black/30 p-6">
+                <div className="flex items-center gap-3">
+                  <Lock className="h-5 w-5 text-white/75" aria-hidden="true" />
+                  <h3 className="text-base font-semibold text-white">
+                    Submissions open once official problem statements are posted
+                  </h3>
+                </div>
+                <p className="mt-2.5 max-w-2xl text-sm leading-6 text-white/65">
+                  The organizers are finalizing the Round 1 problem statements.
+                  As soon as they are published to the main site, the dropdown
+                  and upload form will unlock here automatically.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => selectSection("problems")}
+                  className={`mt-4 ${button}`}
+                >
+                  View problem statement vault
+                </button>
+              </div>
             ) : (
               <form
                 onSubmit={handleSubmit}
@@ -587,7 +675,8 @@ export default function TeamDashboard({
                       </span>
                     </label>
                     <span className="rounded-full border border-white/15 bg-white/[.04] px-2.5 py-0.5 text-[11px] text-white/65">
-                      {problemStatements.length} active cases
+                      {problemStatements.length} active{" "}
+                      {problemStatements.length === 1 ? "case" : "cases"}
                     </span>
                   </div>
 
@@ -607,12 +696,12 @@ export default function TeamDashboard({
                       }}
                       className={`${styles.mandateSelect} pr-10`}
                     >
-                      <option value="">
-                        Choose a problem statement…
-                      </option>
+                      <option value="">Choose a problem statement…</option>
                       {problemStatements.map((ps) => (
                         <option key={ps.code} value={ps.code}>
-                          Case {ps.number} · {ps.track} — {ps.title}
+                          Case {ps.number} ·{" "}
+                          {ps.companyName ? `${ps.companyName} · ` : ""}
+                          {ps.track} — {ps.title}
                         </option>
                       ))}
                     </select>
@@ -631,8 +720,11 @@ export default function TeamDashboard({
                     <div className="mt-4 rounded-xl border border-white/15 bg-black/30 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold uppercase tracking-[.2em] text-white/50">
-                          Case {selectedStatement.number} ·{" "}
-                          {selectedStatement.track}
+                          Case {selectedStatement.number}
+                          {selectedStatement.companyName
+                            ? ` · ${selectedStatement.companyName}`
+                            : ""}{" "}
+                          · {selectedStatement.track}
                         </span>
                         <span className="text-xs text-white/55">
                           {selectedStatement.metric}
@@ -645,13 +737,24 @@ export default function TeamDashboard({
                         <strong className="text-white/85">In your deck:</strong>{" "}
                         {selectedStatement.deliverable}
                       </p>
+                      {selectedStatement.attachmentUrl && (
+                        <a
+                          href={selectedStatement.attachmentUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
+                        >
+                          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                          Open attached case PDF
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                        </a>
+                      )}
                     </div>
                   )}
                 </div>
 
                 {/* Step 02 & 03: Pitch deck PDF + Optional Video */}
                 <div className="grid gap-5 lg:grid-cols-2">
-                  {/* Pitch Deck PDF */}
                   <div className="flex flex-col justify-between rounded-2xl border border-white/15 bg-white/[.025] p-4 sm:p-5">
                     <div>
                       <div className="flex items-center justify-between gap-2">
@@ -764,7 +867,6 @@ export default function TeamDashboard({
                     )}
                   </div>
 
-                  {/* Optional Pitch Video */}
                   <div className="flex flex-col justify-between rounded-2xl border border-white/15 bg-white/[.025] p-4 sm:p-5">
                     <div>
                       <div className="flex items-center justify-between gap-2">
@@ -938,6 +1040,54 @@ export default function TeamDashboard({
               >
                 {formError}
               </p>
+            )}
+          </>
+        )}
+        {section === "updates" && (
+          <>
+            <h2 id="dashboard-panel" className="text-2xl font-semibold">
+              Organizer updates
+            </h2>
+            <p className="mt-2 text-sm text-white/65">
+              Official announcements sent to all registered teams.
+            </p>
+            {updates.length === 0 ? (
+              <p className="mt-5 text-sm text-white/60">
+                No announcements have been posted yet.
+              </p>
+            ) : (
+              <ul className="mt-5 space-y-3">
+                {updates.map((item) => (
+                  <li
+                    key={item.id}
+                    className="rounded-xl border border-white/15 bg-white/[.03] p-4 sm:p-5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white/85">
+                        {updateCategoryLabel.get(item.category) ??
+                          "Announcement"}
+                      </span>
+                      <time
+                        dateTime={item.createdAt}
+                        className="text-xs text-white/50"
+                      >
+                        {new Intl.DateTimeFormat("en-IN", {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                          timeZone: "Asia/Kolkata",
+                        }).format(new Date(item.createdAt))}{" "}
+                        IST
+                      </time>
+                    </div>
+                    <h3 className="mt-2.5 text-base font-semibold text-white">
+                      {item.title}
+                    </h3>
+                    <p className="mt-2 whitespace-pre-line text-sm leading-6 text-white/75">
+                      {item.message}
+                    </p>
+                  </li>
+                ))}
+              </ul>
             )}
           </>
         )}

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ExternalLink, FileText } from "lucide-react";
 import {
   defaultProblemStatements,
   type ProblemStatement,
@@ -213,67 +214,109 @@ export default function PracticeCases({
   selectedCode?: string;
   onSelectCase?: (code: string) => void;
 }) {
+  const gridColsClass =
+    cases.length === 1
+      ? "max-w-2xl"
+      : cases.length === 2 || cases.length === 4
+        ? "md:grid-cols-2"
+        : "lg:grid-cols-3";
+
   return (
-    <div className="mt-10 grid gap-5 lg:grid-cols-3">
-      {cases.map(({ code, number, track, metric, title, brief, deliverable }) => {
-        const isSelected = selectedCode === code;
-        return (
-          <article
-            key={code}
-            className={`group flex flex-col justify-between rounded-2xl border p-6 transition-colors duration-300 ${
-              isSelected
-                ? "border-white/50 bg-white/[.08]"
-                : "border-white/15 bg-white/[.035] hover:border-white/35 hover:bg-white/[.06]"
-            }`}
-          >
-            <div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[11px] font-semibold tracking-[.22em] text-white/45">
-                  CASE {number}
-                </span>
-                <span className="rounded-full border border-white/15 bg-white/[.04] px-2.5 py-1 text-[10px] font-medium tracking-wide text-white/70">
-                  {track}
-                </span>
+    <div className={`mt-10 grid gap-5 ${gridColsClass}`}>
+      {cases.map(
+        ({
+          code,
+          number,
+          track,
+          metric,
+          title,
+          brief,
+          deliverable,
+          companyName,
+          attachmentUrl,
+        }) => {
+          const isSelected = selectedCode === code;
+          return (
+            <article
+              key={code}
+              className={`group flex flex-col justify-between rounded-2xl border p-6 transition-colors duration-300 ${
+                isSelected
+                  ? "border-white/50 bg-white/[.08]"
+                  : "border-white/15 bg-white/[.035] hover:border-white/35 hover:bg-white/[.06]"
+              }`}
+            >
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold tracking-[.22em] text-white/45">
+                    CASE {number}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {companyName && (
+                      <span className="rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-white">
+                        {companyName}
+                      </span>
+                    )}
+                    <span className="rounded-full border border-white/15 bg-white/[.04] px-2.5 py-1 text-[10px] font-medium tracking-wide text-white/70">
+                      {track}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-5 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5">
+                  {graphicsByNumber.get(number) ?? fallbackGraphic}
+                </div>
+
+                <h3 className="mt-5 text-xl font-bold leading-snug tracking-tight text-white">
+                  {title}
+                </h3>
+
+                <p className="mt-3 text-sm leading-6 text-white/65">{brief}</p>
               </div>
 
-              <div className="mt-5 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5">
-                {graphicsByNumber.get(number) ?? fallbackGraphic}
+              <div className="mt-6 border-t border-white/10 pt-4">
+                <p className="text-[10px] font-semibold uppercase tracking-[.2em] text-white/45">
+                  In your deck
+                </p>
+                <p className="mt-2 text-sm leading-6 text-white/80">
+                  {deliverable}
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs font-medium text-white/50">{metric}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {attachmentUrl && (
+                      <a
+                        href={attachmentUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-xs font-medium text-white/85 transition hover:border-white/60 hover:bg-white/10"
+                      >
+                        <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                        Case PDF
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </a>
+                    )}
+                    {onSelectCase && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectCase(code)}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                          isSelected
+                            ? "border-white bg-white text-black"
+                            : "border-white/25 text-white/85 hover:border-white/60 hover:bg-white/10"
+                        }`}
+                      >
+                        {isSelected
+                          ? "Selected for submission"
+                          : "Select for submission"}
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-
-              <h3 className="mt-5 text-xl font-bold leading-snug tracking-tight text-white">
-                {title}
-              </h3>
-
-              <p className="mt-3 text-sm leading-6 text-white/65">{brief}</p>
-            </div>
-
-            <div className="mt-6 border-t border-white/10 pt-4">
-              <p className="text-[10px] font-semibold uppercase tracking-[.2em] text-white/45">
-                In your deck
-              </p>
-              <p className="mt-2 text-sm leading-6 text-white/80">
-                {deliverable}
-              </p>
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                <p className="text-xs font-medium text-white/50">{metric}</p>
-                {onSelectCase && (
-                  <button
-                    type="button"
-                    onClick={() => onSelectCase(code)}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                      isSelected
-                        ? "border-white bg-white text-black"
-                        : "border-white/25 text-white/85 hover:border-white/60 hover:bg-white/10"
-                    }`}
-                  >
-                    {isSelected ? "Selected for submission" : "Select for submission"}
-                  </button>
-                )}
-              </div>
-            </div>
-          </article>
-        );
-      })}
+            </article>
+          );
+        },
+      )}
     </div>
   );
 }

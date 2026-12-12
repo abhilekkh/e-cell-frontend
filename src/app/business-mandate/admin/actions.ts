@@ -15,6 +15,47 @@ const decision = z.object({
   status: z.enum(["qualified", "not_qualified"]),
 });
 
+const problemStatementSchema = z.object({
+  originalCode: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]+$/)
+    .optional()
+    .or(z.literal("")),
+  code: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9-]+$/)
+    .max(40),
+  number: z.string().trim().min(1).max(10),
+  track: z.string().trim().min(1).max(80),
+  companyName: z.string().trim().max(80).optional().or(z.literal("")),
+  metric: z.string().trim().min(1).max(80),
+  title: z.string().trim().min(1).max(160),
+  brief: z.string().trim().min(1).max(2000),
+  deliverable: z.string().trim().min(1).max(1000),
+  sortOrder: z.coerce.number().int().min(0).max(999),
+  attachmentPath: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]+\/[a-z0-9._-]+\.pdf$/)
+    .optional()
+    .or(z.literal("")),
+  isPublished: z.boolean(),
+});
+
+const updateSchema = z.object({
+  title: z.string().trim().min(1).max(140),
+  category: z.enum([
+    "announcement",
+    "problem_statements",
+    "deadline",
+    "results",
+  ]),
+  message: z.string().trim().min(1).max(4000),
+});
+
 export async function saveDecision(form: FormData) {
   const supabase = await getOrganizerSession();
   const parsed = decision.safeParse({
@@ -103,6 +144,272 @@ export async function downloadVideo(form: FormData) {
 
   if (error || !data) redirect(`${adminPath}?notice=video-download-error`);
   redirect(data.signedUrl);
+}
+
+export async function saveProblemStatement(form: FormData) {
+  const supabase = await getAuthorizedOrganizerSession();
+  const parsed = problemStatementSchema.safeParse({
+    originalCode: form.get("originalCode") ?? "",
+    code: form.get("code"),
+    number: form.get("number"),
+    track: form.get("track"),
+    companyName: form.get("companyName") ?? "",
+    metric: form.get("metric"),
+    title: form.get("title"),
+    brief: form.get("brief"),
+    deliverable: form.get("deliverable"),
+    sortOrder: form.get("sortOrder") ?? 1,
+    attachmentPath: form.get("attachmentPath") ?? "",
+    isPublished: form.get("isPublished") === "yes",
+  });
+
+  if (!parsed.success) {
+    redirect(`${adminPath}?tab=statements&notice=ps-invalid`);
+  }
+
+  const {
+    originalCode,
+    code,
+    number,
+    track,
+    companyName,
+    metric,
+    title,
+    brief,
+    deliverable,
+    sortOrder,
+    attachmentPath,
+    isPublished,
+  } = parsed.data;
+
+  const now = new Date().toISOString();
+  const payload = {
+    code,
+    number,
+    track,
+    company_name: companyName || null,
+    metric,
+    title,
+    brief,
+    deliverable,
+    sort_order: sortOrder,
+    attachment_path: attachmentPath || null,
+    is_active: true,
+    is_published: isPublished,
+    published_at: isPublished ? now : null,
+    updated_at: now,
+  };
+
+  if (originalCode && originalCode === code) {
+    const { error } = await supabase
+      .from("business_mandate_problem_statements")
+      .update(payload)
+      .eq("code", originalCode);
+    if (error) redirect(`${adminPath}?tab=statements&notice=ps-save-error`);
+  } else {
+    if (originalCode && originalCode !== code) {
+      await supabase
+        .from("business_mandate_problem_statements")
+        .delete()
+        .eq("code", originalCode);
+    }
+    const { error } = await supabase
+      .from("business_mandate_problem_statements")
+      .upsert(payload, { onConflict: "code" });
+    if (error) redirect(`${adminPath}?tab=statements&notice=ps-save-error`);
+  }
+
+  revalidatePath(adminPath);
+  revalidatePath("/business-mandate");
+  revalidatePath("/business-mandate/dashboard");
+  redirect(`${adminPath}?tab=statements&notice=ps-saved`);
+}
+
+export async function toggleProblemStatementPublish(form: FormData) {
+  const supabase = await getAuthorizedOrganizerSession();
+  const mode = String(form.get("mode") ?? "");
+  const code = String(form.get("code") ?? "").trim();
+  const now = new Date().toISOString();
+
+  if (mode === "publish_all") {
+    const { error } = await supabase
+      .from("business_mandate_problem_statements")
+      .update({
+        is_published: true,
+        published_at: now,
+        updated_at: now,
+      })
+      .eq("is_active", true);
+    if (error) redirect(`${adminPath}?tab=statements&notice=ps-publish-error`);
+
+    revalidatePath(adminPath);
+    revalidatePath("/business-mandate");
+    revalidatePath("/business-mandate/dashboard");
+    redirect(`${adminPath}?tab=statements&notice=ps-posted-all`);
+  }
+
+  if (mode === "unpublish_all") {
+    const { error } = await supabase
+      .from("business_mandate_problem_statements")
+      .update({
+        is_published: false,
+        published_at: null,
+        updated_at: now,
+      })
+      .eq("is_active", true);
+    if (error) redirect(`${adminPath}?tab=statements&notice=ps-publish-error`);
+
+    revalidatePath(adminPath);
+    revalidatePath("/business-mandate");
+    revalidatePath("/business-mandate/dashboard");
+    redirect(`${adminPath}?tab=statements&notice=ps-unposted-all`);
+  }
+
+  if ((mode === "publish_one" || mode === "unpublish_one") && code) {
+    const publish = mode === "publish_one";
+    const { error } = await supabase
+      .from("business_mandate_problem_statements")
+      .update({
+        is_published: publish,
+        published_at: publish ? now : null,
+        updated_at: now,
+      })
+      .eq("code", code);
+    if (error) redirect(`${adminPath}?tab=statements&notice=ps-publish-error`);
+
+    revalidatePath(adminPath);
+    revalidatePath("/business-mandate");
+    revalidatePath("/business-mandate/dashboard");
+    redirect(
+      `${adminPath}?tab=statements&notice=${publish ? "ps-posted-one" : "ps-unposted-one"}`,
+    );
+  }
+
+  redirect(`${adminPath}?tab=statements&notice=ps-invalid`);
+}
+
+export async function deleteProblemStatement(form: FormData) {
+  const supabase = await getAuthorizedOrganizerSession();
+  const code = z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9-]+$/)
+    .safeParse(form.get("code"));
+  if (!code.success) redirect(`${adminPath}?tab=statements&notice=ps-invalid`);
+
+  const attachmentPath = String(form.get("attachmentPath") ?? "").trim();
+  if (attachmentPath) {
+    await supabase.storage
+      .from("business-mandate-ps-files")
+      .remove([attachmentPath]);
+  }
+
+  const { error } = await supabase
+    .from("business_mandate_problem_statements")
+    .delete()
+    .eq("code", code.data);
+
+  if (error) redirect(`${adminPath}?tab=statements&notice=ps-delete-error`);
+
+  revalidatePath(adminPath);
+  revalidatePath("/business-mandate");
+  revalidatePath("/business-mandate/dashboard");
+  redirect(`${adminPath}?tab=statements&notice=ps-deleted`);
+}
+
+export async function sendTeamUpdate(form: FormData) {
+  const supabase = await getAuthorizedOrganizerSession();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const parsed = updateSchema.safeParse({
+    title: form.get("title"),
+    category: form.get("category"),
+    message: form.get("message"),
+  });
+
+  if (!parsed.success) {
+    redirect(`${adminPath}?tab=updates&notice=update-invalid`);
+  }
+
+  const { error } = await supabase.from("business_mandate_updates").insert({
+    title: parsed.data.title,
+    category: parsed.data.category,
+    message: parsed.data.message,
+    created_by: user?.id ?? null,
+  });
+
+  if (error) {
+    redirect(`${adminPath}?tab=updates&notice=update-error`);
+  }
+
+  let emailSent = false;
+  const resendKey = process.env.RESEND_API_KEY;
+  const resendFrom = process.env.RESEND_FROM_EMAIL;
+
+  if (resendKey && resendFrom) {
+    try {
+      const { data: teams } = await supabase.rpc(
+        "business_mandate_review_teams",
+      );
+      const recipients = new Set<string>();
+      if (Array.isArray(teams)) {
+        for (const team of teams as Array<{ members?: unknown }>) {
+          if (Array.isArray(team.members)) {
+            for (const member of team.members as Array<{ email?: unknown }>) {
+              if (typeof member?.email === "string" && member.email.trim()) {
+                recipients.add(member.email.trim().toLowerCase());
+              }
+            }
+          }
+        }
+      }
+
+      if (recipients.size > 0) {
+        const res = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            from: resendFrom,
+            to: [resendFrom],
+            bcc: Array.from(recipients),
+            subject: `[Business Mandate] ${parsed.data.title}`,
+            text: `${parsed.data.message}\n\nCheck your Team Dashboard: ${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/business-mandate/dashboard`,
+          }),
+        });
+        emailSent = res.ok;
+      }
+    } catch {
+      emailSent = false;
+    }
+  }
+
+  revalidatePath(adminPath);
+  revalidatePath("/business-mandate/dashboard");
+  redirect(
+    `${adminPath}?tab=updates&notice=${emailSent ? "update-sent-email" : "update-sent"}`,
+  );
+}
+
+export async function deleteTeamUpdate(form: FormData) {
+  const supabase = await getAuthorizedOrganizerSession();
+  const id = z.string().uuid().safeParse(form.get("id"));
+  if (!id.success) redirect(`${adminPath}?tab=updates&notice=update-invalid`);
+
+  const { error } = await supabase
+    .from("business_mandate_updates")
+    .delete()
+    .eq("id", id.data);
+
+  if (error) redirect(`${adminPath}?tab=updates&notice=update-delete-error`);
+
+  revalidatePath(adminPath);
+  revalidatePath("/business-mandate/dashboard");
+  redirect(`${adminPath}?tab=updates&notice=update-deleted`);
 }
 
 export async function signOutOrganizer() {

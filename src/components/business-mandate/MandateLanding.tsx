@@ -12,8 +12,9 @@ import {
 import MesCountUp from "@/components/mes/MesCountUp";
 import MesLetterReel from "@/components/mes/MesLetterReel";
 import { mesReelFrames } from "@/data/mesEvents";
+import type { ProblemStatement } from "@/data/businessMandateCases";
 import styles from "./mandate.module.css";
-import PracticeCases from "./PracticeCases";
+import ProblemStatementsShowcase from "./ProblemStatementsShowcase";
 
 const reelFrames = [0, 3, 6, 9].map((index) => mesReelFrames[index]);
 
@@ -405,7 +406,11 @@ function Timeline() {
   );
 }
 
-export default function MandateLanding() {
+export default function MandateLanding({
+  officialStatements = [],
+}: {
+  officialStatements?: ProblemStatement[];
+}) {
   const heroRef = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
   const { scrollYProgress } = useScroll({
@@ -561,19 +566,22 @@ export default function MandateLanding() {
       >
         <Reveal>
           <p className="text-xs font-semibold uppercase tracking-[.3em] text-white/40">
-            Round 1 practice · Sample cases
+            {officialStatements.length > 0
+              ? `Round 1 official briefs · ${officialStatements.length} ${officialStatements.length === 1 ? "case" : "cases"} live`
+              : "Round 1 briefing · Uploading shortly"}
           </p>
           <div className="mt-8 flex flex-col justify-between gap-6 md:flex-row md:items-end">
             <h2 className="text-[clamp(2.5rem,5.5vw,5.2rem)] font-black leading-[.92] tracking-[-.07em]">
-              Practice problem statements
+              Problem statements
             </h2>
             <p className="max-w-sm text-sm leading-7 text-white/55">
-              Explore sample Round 1 cases to test your framing. Official
-              company problem statements will be published separately.
+              {officialStatements.length > 0
+                ? "Review the official Round 1 problem statements and submit your pitch deck from the team dashboard."
+                : "Official partner problem statements will be uploaded shortly. Preview the sample warm-up cases below in the meantime."}
             </p>
           </div>
         </Reveal>
-        <PracticeCases />
+        <ProblemStatementsShowcase officialStatements={officialStatements} />
       </section>
       <Timeline />
       <section

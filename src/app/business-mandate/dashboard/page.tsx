@@ -4,8 +4,10 @@ import { z } from "zod";
 import TeamDashboard from "@/components/business-mandate/TeamDashboard";
 import styles from "@/components/business-mandate/mandate.module.css";
 import {
-  defaultProblemStatements,
+  getPsAttachmentUrl,
   type ProblemStatement,
+  type TeamUpdate,
+  type TeamUpdateCategory,
 } from "@/data/businessMandateCases";
 import { createClient } from "@/lib/supabase/server";
 
@@ -60,6 +62,7 @@ export default async function DashboardPage({
     { data: videos },
     { data: submissionRow },
     { data: dbStatements },
+    { data: dbUpdates },
     { data: result, error: resultError },
   ] = await Promise.all([
     supabase.storage
@@ -77,9 +80,17 @@ export default async function DashboardPage({
       .maybeSingle(),
     supabase
       .from("business_mandate_problem_statements")
-      .select("code, number, track, metric, title, brief, deliverable")
+      .select(
+        "code, number, track, metric, title, brief, deliverable, company_name, attachment_path, is_published, sort_order",
+      )
       .eq("is_active", true)
+      .eq("is_published", true)
       .order("sort_order", { ascending: true }),
+    supabase
+      .from("business_mandate_updates")
+      .select("id, title, message, category, created_at")
+      .order("created_at", { ascending: false })
+      .limit(20),
     supabase
       .from("business_mandate_round1_results")
       .select("status")
@@ -91,10 +102,30 @@ export default async function DashboardPage({
   const savedVideo = videos?.find((video) =>
     /^pitch-video\.(mp4|webm|mov)$/i.test(video.name),
   );
-  const problemStatements: ProblemStatement[] =
-    dbStatements && dbStatements.length > 0
-      ? dbStatements
-      : defaultProblemStatements;
+  const problemStatements: ProblemStatement[] = (dbStatements ?? []).map(
+    (row) => ({
+      code: row.code,
+      number: row.number,
+      track: row.track,
+      metric: row.metric,
+      title: row.title,
+      brief: row.brief,
+      deliverable: row.deliverable,
+      companyName: row.company_name,
+      attachmentPath: row.attachment_path,
+      attachmentUrl: getPsAttachmentUrl(row.attachment_path),
+      isPublished: row.is_published,
+      sortOrder: row.sort_order,
+    }),
+  );
+
+  const updates: TeamUpdate[] = (dbUpdates ?? []).map((row) => ({
+    id: row.id,
+    title: row.title,
+    message: row.message,
+    category: (row.category as TeamUpdateCategory) ?? "announcement",
+    createdAt: row.created_at,
+  }));
 
   const submission = submissionRow
     ? {
@@ -132,6 +163,7 @@ const roundOneResult = resultError
     <TeamDashboard
       teamId={team.id}
       problemStatements={problemStatements}
+      updates={updates}
       submission={submission}
       submissionUnavailable={Boolean(deckError)}
       roundOneResult={roundOneResult}

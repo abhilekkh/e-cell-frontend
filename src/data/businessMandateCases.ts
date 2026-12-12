@@ -6,6 +6,25 @@ export type ProblemStatement = {
   title: string;
   brief: string;
   deliverable: string;
+  companyName?: string | null;
+  attachmentPath?: string | null;
+  attachmentUrl?: string | null;
+  isPublished?: boolean;
+  sortOrder?: number;
+};
+
+export type TeamUpdateCategory =
+  | "announcement"
+  | "problem_statements"
+  | "deadline"
+  | "results";
+
+export type TeamUpdate = {
+  id: string;
+  title: string;
+  message: string;
+  category: TeamUpdateCategory;
+  createdAt: string;
 };
 
 export const DECK_MAX_BYTES = 20 * 1024 * 1024;
@@ -31,6 +50,14 @@ export function formatBytes(bytes: number): string {
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function getPsAttachmentUrl(attachmentPath?: string | null): string | null {
+  if (!attachmentPath) return null;
+  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!baseUrl) return null;
+  const cleaned = attachmentPath.replace(/^\/+/, "");
+  return `${baseUrl}/storage/v1/object/public/business-mandate-ps-files/${cleaned}`;
 }
 
 export const defaultProblemStatements: ProblemStatement[] = [
