@@ -16,26 +16,16 @@ const decision = z.object({
 });
 
 const problemStatementSchema = z.object({
-  originalCode: z
-    .string()
-    .trim()
-    .regex(/^[a-z0-9-]+$/)
-    .optional()
-    .or(z.literal("")),
-  code: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .regex(/^[a-z0-9-]+$/)
-    .max(40),
-  number: z.string().trim().min(1).max(10),
-  track: z.string().trim().min(1).max(80),
+  originalCode: z.string().trim().optional().or(z.literal("")),
+  code: z.string().trim().max(60).optional().or(z.literal("")),
+  number: z.string().trim().max(10).optional().or(z.literal("")),
+  track: z.string().trim().max(80).optional().or(z.literal("")),
   companyName: z.string().trim().max(80).optional().or(z.literal("")),
-  metric: z.string().trim().min(1).max(80),
-  title: z.string().trim().min(1).max(160),
-  brief: z.string().trim().min(1).max(2000),
-  deliverable: z.string().trim().min(1).max(1000),
-  sortOrder: z.coerce.number().int().min(0).max(999),
+  metric: z.string().trim().max(80).optional().or(z.literal("")),
+  title: z.string().trim().min(1, "Enter a problem statement title.").max(160),
+  brief: z.string().trim().max(2000).optional().or(z.literal("")),
+  deliverable: z.string().trim().max(1000).optional().or(z.literal("")),
+  sortOrder: z.coerce.number().int().min(0).max(999).optional(),
   attachmentPath: z
     .string()
     .trim()
@@ -146,53 +136,86 @@ export async function downloadVideo(form: FormData) {
   redirect(data.signedUrl);
 }
 
-export async function saveProblemStatement(form: FormData) {
+export async function saveProblemStatement(form: FormData): Promise<{
+  error: string | null;
+  savedCode?: string;
+}> {
   const supabase = await getAuthorizedOrganizerSession();
   const parsed = problemStatementSchema.safeParse({
     originalCode: form.get("originalCode") ?? "",
-    code: form.get("code"),
-    number: form.get("number"),
-    track: form.get("track"),
+    code: form.get("code") ?? "",
+    number: form.get("number") ?? "",
+    track: form.get("track") ?? "",
     companyName: form.get("companyName") ?? "",
-    metric: form.get("metric"),
+    metric: form.get("metric") ?? "",
     title: form.get("title"),
-    brief: form.get("brief"),
-    deliverable: form.get("deliverable"),
-    sortOrder: form.get("sortOrder") ?? 1,
+    brief: form.get("brief") ?? "",
+    deliverable: form.get("deliverable") ?? "",
+    sortOrder: form.get("sortOrder") || undefined,
     attachmentPath: form.get("attachmentPath") ?? "",
     isPublished: form.get("isPublished") === "yes",
   });
 
   if (!parsed.success) {
-    redirect(`${adminPath}?tab=statements&notice=ps-invalid`);
+    return {
+      error:
+        parsed.error.issues[0]?.message ??
+        "Check the problem statement fields and try again.",
+    };
   }
 
   const {
     originalCode,
-    code,
-    number,
+    code: rawCode,
+    number: rawNumber,
     track,
     companyName,
     metric,
     title,
     brief,
     deliverable,
-    sortOrder,
+    sortOrder: rawSortOrder,
     attachmentPath,
     isPublished,
   } = parsed.data;
 
+  const slugFromTitle = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 32);
+
+  const normalizedCode =
+    (rawCode ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 40) ||
+    slugFromTitle ||
+    `ps-${Date.now().toString(36)}`;
+
+  let resolvedOrder = rawSortOrder;
+  if (resolvedOrder === undefined) {
+    const { count } = await supabase
+      .from("business_mandate_problem_statements")
+      .select("code", { count: "exact", head: true });
+    resolvedOrder = (count ?? 0) + 1;
+  }
+
+  const resolvedNumber =
+    (rawNumber ?? "").trim() || String(resolvedOrder).padStart(2, "0");
+
   const now = new Date().toISOString();
   const payload = {
-    code,
-    number,
-    track,
+    code: normalizedCode,
+    number: resolvedNumber,
+    track: track ?? "",
     company_name: companyName || null,
-    metric,
+    metric: metric ?? "",
     title,
-    brief,
-    deliverable,
-    sort_order: sortOrder,
+    brief: brief ?? "",
+    deliverable: deliverable ?? "",
+    sort_order: resolvedOrder,
     attachment_path: attachmentPath || null,
     is_active: true,
     is_published: isPublished,
@@ -200,14 +223,18 @@ export async function saveProblemStatement(form: FormData) {
     updated_at: now,
   };
 
-  if (originalCode && originalCode === code) {
+  if (originalCode && originalCode === normalizedCode) {
     const { error } = await supabase
       .from("business_mandate_problem_statements")
       .update(payload)
       .eq("code", originalCode);
-    if (error) redirect(`${adminPath}?tab=statements&notice=ps-save-error`);
+    if (error) {
+      return {
+        error: "Could not update the problem statement. Please try again.",
+      };
+    }
   } else {
-    if (originalCode && originalCode !== code) {
+    if (originalCode && originalCode !== normalizedCode) {
       await supabase
         .from("business_mandate_problem_statements")
         .delete()
@@ -216,13 +243,17 @@ export async function saveProblemStatement(form: FormData) {
     const { error } = await supabase
       .from("business_mandate_problem_statements")
       .upsert(payload, { onConflict: "code" });
-    if (error) redirect(`${adminPath}?tab=statements&notice=ps-save-error`);
+    if (error) {
+      return {
+        error: "Could not save the problem statement. Please try again.",
+      };
+    }
   }
 
   revalidatePath(adminPath);
   revalidatePath("/business-mandate");
   revalidatePath("/business-mandate/dashboard");
-  redirect(`${adminPath}?tab=statements&notice=ps-saved`);
+  return { error: null, savedCode: normalizedCode };
 }
 
 export async function toggleProblemStatementPublish(form: FormData) {

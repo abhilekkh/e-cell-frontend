@@ -236,6 +236,15 @@ export default function PracticeCases({
           attachmentUrl,
         }) => {
           const isSelected = selectedCode === code;
+          const hasBrief = Boolean(brief?.trim());
+          const hasDeliverable = Boolean(deliverable?.trim());
+          const hasMetric = Boolean(metric?.trim());
+          const hasFooter =
+            hasDeliverable ||
+            hasMetric ||
+            Boolean(attachmentUrl) ||
+            Boolean(onSelectCase);
+
           return (
             <article
               key={code}
@@ -251,14 +260,16 @@ export default function PracticeCases({
                     CASE {number}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {companyName && (
+                    {companyName?.trim() && (
                       <span className="rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-white">
                         {companyName}
                       </span>
                     )}
-                    <span className="rounded-full border border-white/15 bg-white/[.04] px-2.5 py-1 text-[10px] font-medium tracking-wide text-white/70">
-                      {track}
-                    </span>
+                    {track?.trim() && (
+                      <span className="rounded-full border border-white/15 bg-white/[.04] px-2.5 py-1 text-[10px] font-medium tracking-wide text-white/70">
+                        {track}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -270,49 +281,71 @@ export default function PracticeCases({
                   {title}
                 </h3>
 
-                <p className="mt-3 text-sm leading-6 text-white/65">{brief}</p>
+                {hasBrief && (
+                  <p className="mt-3 text-sm leading-6 text-white/65">{brief}</p>
+                )}
               </div>
 
-              <div className="mt-6 border-t border-white/10 pt-4">
-                <p className="text-[10px] font-semibold uppercase tracking-[.2em] text-white/45">
-                  In your deck
-                </p>
-                <p className="mt-2 text-sm leading-6 text-white/80">
-                  {deliverable}
-                </p>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs font-medium text-white/50">{metric}</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {attachmentUrl && (
-                      <a
-                        href={attachmentUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-xs font-medium text-white/85 transition hover:border-white/60 hover:bg-white/10"
-                      >
-                        <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                        Case PDF
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      </a>
+              {hasFooter && (
+                <div className="mt-6 border-t border-white/10 pt-4">
+                  {hasDeliverable && (
+                    <>
+                      <p className="text-[10px] font-semibold uppercase tracking-[.2em] text-white/45">
+                        In your deck
+                      </p>
+                      <p className="mt-2 text-sm leading-6 text-white/80">
+                        {deliverable}
+                      </p>
+                    </>
+                  )}
+                  <div
+                    className={`${hasDeliverable ? "mt-4" : ""} flex flex-wrap items-center justify-between gap-3`}
+                  >
+                    {hasMetric ? (
+                      <p className="text-xs font-medium text-white/50">
+                        {metric}
+                      </p>
+                    ) : (
+                      <span />
                     )}
-                    {onSelectCase && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectCase(code)}
-                        className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                          isSelected
-                            ? "border-white bg-white text-black"
-                            : "border-white/25 text-white/85 hover:border-white/60 hover:bg-white/10"
-                        }`}
-                      >
-                        {isSelected
-                          ? "Selected for submission"
-                          : "Select for submission"}
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {attachmentUrl && (
+                        <a
+                          href={attachmentUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-xs font-medium text-white/85 transition hover:border-white/60 hover:bg-white/10"
+                        >
+                          <FileText
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          Case PDF
+                          <ExternalLink
+                            className="h-3 w-3"
+                            aria-hidden="true"
+                          />
+                        </a>
+                      )}
+                      {onSelectCase && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectCase(code)}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                            isSelected
+                              ? "border-white bg-white text-black"
+                              : "border-white/25 text-white/85 hover:border-white/60 hover:bg-white/10"
+                          }`}
+                        >
+                          {isSelected
+                            ? "Selected for submission"
+                            : "Select for submission"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </article>
           );
         },

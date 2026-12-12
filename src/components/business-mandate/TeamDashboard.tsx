@@ -697,13 +697,18 @@ export default function TeamDashboard({
                       className={`${styles.mandateSelect} pr-10`}
                     >
                       <option value="">Choose a problem statement…</option>
-                      {problemStatements.map((ps) => (
-                        <option key={ps.code} value={ps.code}>
-                          Case {ps.number} ·{" "}
-                          {ps.companyName ? `${ps.companyName} · ` : ""}
-                          {ps.track} — {ps.title}
-                        </option>
-                      ))}
+                      {problemStatements.map((ps) => {
+                        const meta = [ps.companyName?.trim(), ps.track?.trim()]
+                          .filter(Boolean)
+                          .join(" · ");
+                        return (
+                          <option key={ps.code} value={ps.code}>
+                            {meta
+                              ? `Case ${ps.number} · ${meta} — ${ps.title}`
+                              : `Case ${ps.number} — ${ps.title}`}
+                          </option>
+                        );
+                      })}
                     </select>
                     <ChevronDown
                       aria-hidden="true"
@@ -720,23 +725,33 @@ export default function TeamDashboard({
                     <div className="mt-4 rounded-xl border border-white/15 bg-black/30 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-semibold uppercase tracking-[.2em] text-white/50">
-                          Case {selectedStatement.number}
-                          {selectedStatement.companyName
-                            ? ` · ${selectedStatement.companyName}`
-                            : ""}{" "}
-                          · {selectedStatement.track}
+                          {[
+                            `Case ${selectedStatement.number}`,
+                            selectedStatement.companyName?.trim(),
+                            selectedStatement.track?.trim(),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                         </span>
-                        <span className="text-xs text-white/55">
-                          {selectedStatement.metric}
-                        </span>
+                        {selectedStatement.metric?.trim() && (
+                          <span className="text-xs text-white/55">
+                            {selectedStatement.metric}
+                          </span>
+                        )}
                       </div>
-                      <p className="mt-2 text-sm leading-6 text-white/75">
-                        {selectedStatement.brief}
-                      </p>
-                      <p className="mt-2 text-xs leading-5 text-white/60">
-                        <strong className="text-white/85">In your deck:</strong>{" "}
-                        {selectedStatement.deliverable}
-                      </p>
+                      {selectedStatement.brief?.trim() && (
+                        <p className="mt-2 text-sm leading-6 text-white/75">
+                          {selectedStatement.brief}
+                        </p>
+                      )}
+                      {selectedStatement.deliverable?.trim() && (
+                        <p className="mt-2 text-xs leading-5 text-white/60">
+                          <strong className="text-white/85">
+                            In your deck:
+                          </strong>{" "}
+                          {selectedStatement.deliverable}
+                        </p>
+                      )}
                       {selectedStatement.attachmentUrl && (
                         <a
                           href={selectedStatement.attachmentUrl}
@@ -744,9 +759,15 @@ export default function TeamDashboard({
                           rel="noreferrer"
                           className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-white/25 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
                         >
-                          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                          <FileText
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
                           Open attached case PDF
-                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          <ExternalLink
+                            className="h-3 w-3"
+                            aria-hidden="true"
+                          />
                         </a>
                       )}
                     </div>
