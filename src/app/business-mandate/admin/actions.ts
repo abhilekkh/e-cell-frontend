@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { getTeamUpdateMailConfig, getTeamUpdateRecipients, sendTeamUpdateEmail } from "@/lib/business-mandate/team-update-email";
 import {
   adminLoginPath,
   adminPath,
@@ -375,55 +376,38 @@ export async function sendTeamUpdate(form: FormData) {
     redirect(`${adminPath}?tab=updates&notice=update-error`);
   }
 
-  let emailSent = false;
-  const resendKey = process.env.RESEND_API_KEY;
-  const resendFrom = process.env.RESEND_FROM_EMAIL;
+  let notice = "update-sent";
+  const smtp = getTeamUpdateMailConfig();
 
-  if (resendKey && resendFrom) {
+  if (smtp) {
+    // The announcement is already saved. Report email failures separately.
+    notice = "update-email-failed";
     try {
-      const { data: teams } = await supabase.rpc(
+      const { data: teams, error: recipientError } = await supabase.rpc(
         "business_mandate_review_teams",
       );
-      const recipients = new Set<string>();
-      if (Array.isArray(teams)) {
-        for (const team of teams as Array<{ members?: unknown }>) {
-          if (Array.isArray(team.members)) {
-            for (const member of team.members as Array<{ email?: unknown }>) {
-              if (typeof member?.email === "string" && member.email.trim()) {
-                recipients.add(member.email.trim().toLowerCase());
-              }
-            }
-          }
+      if (recipientError || !Array.isArray(teams)) {
+        console.error("Could not load Business Mandate email recipients", {
+          code: recipientError?.code,
+        });
+      } else {
+        const recipients = getTeamUpdateRecipients(teams);
+        if (recipients.length === 0) {
+          notice = "update-email-empty";
+        } else {
+          const accepted = await sendTeamUpdateEmail(smtp, recipients, parsed.data);
+          if (accepted === recipients.length) notice = "update-sent-email";
+          else if (accepted > 0) notice = "update-email-partial";
         }
       }
-
-      if (recipients.size > 0) {
-        const res = await fetch("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${resendKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            from: resendFrom,
-            to: [resendFrom],
-            bcc: Array.from(recipients),
-            subject: `[Business Mandate] ${parsed.data.title}`,
-            text: `${parsed.data.message}\n\nCheck your Team Dashboard: ${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/business-mandate/dashboard`,
-          }),
-        });
-        emailSent = res.ok;
-      }
     } catch {
-      emailSent = false;
+      console.error("Could not prepare Business Mandate update emails");
     }
   }
 
   revalidatePath(adminPath);
   revalidatePath("/business-mandate/dashboard");
-  redirect(
-    `${adminPath}?tab=updates&notice=${emailSent ? "update-sent-email" : "update-sent"}`,
-  );
+  redirect(`${adminPath}?tab=updates&notice=${notice}`);
 }
 
 export async function deleteTeamUpdate(form: FormData) {

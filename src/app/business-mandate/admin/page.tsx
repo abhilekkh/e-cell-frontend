@@ -13,6 +13,7 @@ import {
   type TeamUpdate,
   type TeamUpdateCategory,
 } from "@/data/businessMandateCases";
+import { getTeamUpdateMailConfig, getTeamUpdateRecipients } from "@/lib/business-mandate/team-update-email";
 import { adminPath, getOrganizerSession } from "./access";
 import { publishResults, signOutOrganizer } from "./actions";
 
@@ -78,7 +79,10 @@ const notices = new Map<string, [string, "status" | "alert"]>([
   ["ps-publish-error", ["Could not update publish state. Try again.", "alert"]],
   ["ps-delete-error", ["Could not delete the problem statement. Try again.", "alert"]],
   ["update-sent", ["Update posted to all registered team dashboards.", "status"]],
-  ["update-sent-email", ["Update posted to team dashboards and emailed via Resend.", "status"]],
+  ["update-sent-email", ["Update posted to team dashboards. Gmail accepted the email for all recipients.", "status"]],
+  ["update-email-partial", ["Update posted to team dashboards. Gmail accepted the email for only some recipients.", "alert"]],
+  ["update-email-failed", ["Update posted to team dashboards. Email delivery could not be confirmed.", "alert"]],
+  ["update-email-empty", ["Update posted to team dashboards. There are no valid member email addresses yet.", "status"]],
   ["update-deleted", ["Update deleted.", "status"]],
   ["update-invalid", ["Enter a valid update title and message.", "alert"]],
   ["update-error", ["Could not send the update. Try again.", "alert"]],
@@ -146,15 +150,7 @@ export default async function OrganizerDashboard({
     createdAt: row.created_at,
   }));
 
-  const recipientEmails = Array.from(
-    new Set(
-      teams.flatMap((team) =>
-        (team.members ?? [])
-          .map((m) => m.email.trim().toLowerCase())
-          .filter(Boolean),
-      ),
-    ),
-  );
+  const recipientEmails = getTeamUpdateRecipients(teams);
 
   const submitted = teams.filter((team) => team.has_deck).length;
   const videosCount = teams.filter((team) => team.has_video).length;
@@ -296,9 +292,7 @@ export default async function OrganizerDashboard({
                 updates={updates}
                 teamCount={teams.length}
                 recipientEmails={recipientEmails}
-                emailApiConfigured={Boolean(
-                  process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL,
-                )}
+                smtpConfigured={Boolean(getTeamUpdateMailConfig())}
               />
             }
           />

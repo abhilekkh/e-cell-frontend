@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { Check, Copy, Mail, Send, Trash2 } from "lucide-react";
 import type { TeamUpdate, TeamUpdateCategory } from "@/data/businessMandateCases";
 import {
@@ -41,16 +42,30 @@ const templates: Array<{
   },
 ];
 
+function PublishUpdateButton({ smtpConfigured }: { smtpConfigured: boolean }) {
+  const { pending } = useFormStatus();
+  return (
+    <button
+      type="submit"
+      disabled={pending}
+      className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-white/85 disabled:opacity-50"
+    >
+      <Send className="h-4 w-4" aria-hidden="true" />
+      {pending ? "Posting update…" : smtpConfigured ? "Post and email update" : "Post update"}
+    </button>
+  );
+}
+
 export default function AdminUpdatesPanel({
   updates,
   teamCount,
   recipientEmails,
-  emailApiConfigured,
+  smtpConfigured,
 }: {
   updates: TeamUpdate[];
   teamCount: number;
   recipientEmails: string[];
-  emailApiConfigured: boolean;
+  smtpConfigured: boolean;
 }) {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<TeamUpdateCategory>("announcement");
@@ -102,9 +117,9 @@ export default function AdminUpdatesPanel({
               Posts immediately to every team’s dashboard ({teamCount}{" "}
               {teamCount === 1 ? "team" : "teams"} · {recipientEmails.length}{" "}
               member {recipientEmails.length === 1 ? "email" : "emails"}).{" "}
-              {emailApiConfigured
-                ? "Automatic Resend email broadcast is enabled."
-                : "Use the BCC button below if you also want to email all members from your mail client."}
+              {smtpConfigured
+                ? "The announcement will also be emailed through Gmail."
+                : "Automatic email is off. To email members manually, use the BCC option below."}
             </p>
           </div>
         </div>
@@ -201,13 +216,7 @@ export default function AdminUpdatesPanel({
               )}
             </div>
 
-            <button
-              type="submit"
-              className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-white/85"
-            >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              Send update to all teams
-            </button>
+            <PublishUpdateButton smtpConfigured={smtpConfigured} />
           </div>
         </form>
       </section>
