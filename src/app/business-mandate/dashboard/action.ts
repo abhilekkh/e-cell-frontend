@@ -44,8 +44,14 @@ export async function finalizeRoundOneSubmission(input: z.input<typeof inputSche
   if (existing) return { saved: true as const };
 
   if (roundOneSubmissionClosed()) return { error: closedMessage };
-  const serverKey = process.env.BUSINESS_MANDATE_SUPABASE_SECRET_KEY;
-  if (!serverKey) return { error: "Submission verification is temporarily unavailable. Contact the organizers." };
+  const serverKey = process.env.BUSINESS_MANDATE_SUPABASE_SECRET_KEY?.trim();
+  if (!serverKey?.startsWith("sb_secret_")) {
+    const keyType = !serverKey
+      ? "missing"
+      : serverKey.startsWith("sb_publishable_") ? "publishable" : "unexpected format";
+    console.error("Business Mandate submission credential misconfigured", { keyType });
+    return { error: "The submission server is not configured to save entries. Contact the organizers." };
+  }
 
   const path = `${team.id}/${attemptId}`;
   const deckPath = `${path}/pitch-deck.pdf`;
@@ -92,8 +98,17 @@ export async function finalizeRoundOneSubmission(input: z.input<typeof inputSche
 
   const service = createPrivilegedClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serverKey, {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    global: {
+      // Supabase secret API keys are opaque and belong in apikey, without a bearer token.
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.delete("authorization");
+        headers.set("apikey", serverKey);
+        return fetch(input, { ...init, headers });
+      },
+    },
   });
-  const { error } = await service.from("business_mandate_submissions").insert({
+  const { error, status } = await service.from("business_mandate_submissions").insert({
     team_id: team.id,
     problem_statement_code: statement.data.code,
     problem_statement_title: statement.data.title,
@@ -106,6 +121,13 @@ export async function finalizeRoundOneSubmission(input: z.input<typeof inputSche
 
   if (error?.code === "23505" && (await checkExisting()).data) return { saved: true as const };
   if (error?.code === "BM001") return { error: closedMessage };
-  if (error) return { error: "Your files uploaded, but the submission could not be saved. Try again." };
+  if (error) {
+    const code = /^[0-9A-Z]{5}$/.test(error.code) ? error.code : undefined;
+    console.error("Business Mandate submission save rejected", { status, code });
+    if (status === 401 || status === 403) {
+      return { error: "Supabase refused the submission server’s credentials. Contact the organizers." };
+    }
+    return { error: "Your files uploaded, but the submission could not be saved. Try again." };
+  }
   return { saved: true as const };
 }
