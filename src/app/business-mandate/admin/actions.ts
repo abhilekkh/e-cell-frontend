@@ -93,9 +93,16 @@ export async function downloadDeck(form: FormData) {
   const teamId = z.string().uuid().safeParse(form.get("teamId"));
   if (!teamId.success) redirect(`${adminPath}?notice=download-error`);
 
+  const { data: submission } = await supabase
+    .from("business_mandate_submissions")
+    .select("deck_path")
+    .eq("team_id", teamId.data)
+    .maybeSingle();
+  if (!submission?.deck_path) redirect(`${adminPath}?notice=download-error`);
+
   const { data, error } = await supabase.storage
     .from("business-mandate-decks")
-    .createSignedUrl(`${teamId.data}/pitch-deck.pdf`, 60, {
+    .createSignedUrl(submission.deck_path, 60, {
       download: "pitch-deck.pdf",
     });
 
@@ -108,23 +115,12 @@ export async function downloadVideo(form: FormData) {
   const teamId = z.string().uuid().safeParse(form.get("teamId"));
   if (!teamId.success) redirect(`${adminPath}?notice=video-download-error`);
 
-  const [{ data: submission }, { data: objects }] = await Promise.all([
-    supabase
-      .from("business_mandate_submissions")
-      .select("video_path")
-      .eq("team_id", teamId.data)
-      .maybeSingle(),
-    supabase.storage
-      .from("business-mandate-videos")
-      .list(teamId.data, { limit: 5 }),
-  ]);
-
-  const fallbackName = objects?.find((item) =>
-    /^pitch-video\.(mp4|webm|mov)$/i.test(item.name),
-  )?.name;
-  const videoPath =
-    submission?.video_path ??
-    (fallbackName ? `${teamId.data}/${fallbackName}` : null);
+  const { data: submission } = await supabase
+    .from("business_mandate_submissions")
+    .select("video_path")
+    .eq("team_id", teamId.data)
+    .maybeSingle();
+  const videoPath = submission?.video_path;
 
   if (!videoPath) redirect(`${adminPath}?notice=video-download-error`);
 

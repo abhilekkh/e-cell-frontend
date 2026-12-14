@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ROUND_ONE_DEADLINE, ROUND_ONE_DEADLINE_LABEL } from "@/lib/business-mandate/round-one";
 import {
   AnimatePresence,
   motion,
@@ -65,10 +66,10 @@ const milestones = [
   },
   {
     date: "10 JAN 2027",
-    title: "Pitch deck submission",
-    iso: "2027-01-10T00:00:00+05:30",
+    title: "Pitch deck submissions close",
+    iso: ROUND_ONE_DEADLINE,
     detail:
-      "Round 1 is online. Submit a pitch deck that explains your selected problem and proposed solution.",
+      `Round 1 is online. Submit your pitch deck by ${ROUND_ONE_DEADLINE_LABEL}.`,
   },
   {
     date: "15 JAN 2027",
@@ -200,7 +201,7 @@ function Countdown() {
               />
             </div>
             <div className="mt-3 flex flex-wrap justify-between gap-2 text-xs text-white/60">
-              <p>Time until the listed date begins (IST).</p>
+              <p>Time until the next milestone (IST).</p>
               <a
                 className="text-white underline underline-offset-4"
                 href="#timeline"

@@ -159,6 +159,7 @@ export default function TeamSignup() {
               Create a team lead account
             </h2>
             <form
+              method="post"
               onSubmit={signUp}
               onInput={() => setError("")}
               aria-busy={pending}

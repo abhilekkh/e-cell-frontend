@@ -21,6 +21,8 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { finalizeRoundOneSubmission } from "@/app/business-mandate/dashboard/action";
+import { ROUND_ONE_DEADLINE_LABEL, roundOneSubmissionClosed } from "@/lib/business-mandate/round-one";
 import { createClient } from "@/lib/supabase/client";
 import {
   DECK_MAX_BYTES,
@@ -77,6 +79,7 @@ export default function TeamDashboard({
   updates = [],
   submission,
   submissionUnavailable,
+  submissionsClosed,
   roundOneResult,
 }: {
   children: ReactNode;
@@ -85,6 +88,7 @@ export default function TeamDashboard({
   updates?: TeamUpdate[];
   submission: TeamSubmissionSummary | null;
   submissionUnavailable: boolean;
+  submissionsClosed: boolean;
   roundOneResult: "qualified" | "not_qualified" | "pending" | "unavailable";
 }) {
   const router = useRouter();
@@ -93,8 +97,8 @@ export default function TeamDashboard({
   const deckInputId = useId();
   const videoInputId = useId();
 
-  const [savedSubmission, setSavedSubmission] =
-    useState<TeamSubmissionSummary | null>(submission);
+  const [deadlineClosed, setDeadlineClosed] = useState(submissionsClosed);
+  const [awaitingReceipt, setAwaitingReceipt] = useState(false);
   const [section, setSection] = useState<(typeof sections)[number][0]>("rules");
   const [selectedCode, setSelectedCode] = useState<string>("");
   const [file, setFile] = useState<File | null>(null);
@@ -118,14 +122,24 @@ export default function TeamDashboard({
   const videoInputRef = useRef<HTMLInputElement>(null);
   const latestFile = useRef(0);
 
-  const activeSubmission = savedSubmission ?? submission;
+  const uploadInFlight = useRef(false);
+  const uploadedAttempt = useRef<{ id: string; deck: File; video: File | null } | null>(null);
+
+  const activeSubmission = submission;
   const hasSubmission = Boolean(activeSubmission);
   const statementsOpen = problemStatements.length > 0;
-  const deckPath = activeSubmission?.deckPath ?? `${teamId}/pitch-deck.pdf`;
   const selectedStatement = problemStatements.find(
     (item) => item.code === selectedCode,
   );
   const latestUpdate = updates[0] ?? null;
+
+  useEffect(() => {
+    if (deadlineClosed) return;
+    const timer = setInterval(() => {
+      if (roundOneSubmissionClosed()) setDeadlineClosed(true);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [deadlineClosed]);
 
   useEffect(() => {
     if (!videoFile) {
@@ -169,143 +183,107 @@ export default function TeamDashboard({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (uploading || hasSubmission || submissionUnavailable || !statementsOpen)
+    if (uploadInFlight.current || awaitingReceipt || hasSubmission || submissionUnavailable || !statementsOpen)
       return;
+    if (deadlineClosed || roundOneSubmissionClosed()) {
+      setDeadlineClosed(true);
+      return;
+    }
 
     setFormError("");
-
     if (!selectedStatement) {
       setFormError("Select your problem statement before submitting.");
       selectRef.current?.focus();
       return;
     }
-
     if (!file) {
       setFileError("Choose a pitch deck PDF to submit.");
       deckInputRef.current?.focus();
       return;
     }
 
-    if (videoFile) {
-      const ext = resolveVideoExtension(videoFile);
-      if (!ext) {
-        setVideoError("Choose an MP4, WebM, or MOV video file.");
-        videoInputRef.current?.focus();
-        return;
-      }
-      if (videoFile.size > VIDEO_MAX_BYTES) {
-        setVideoError("Pitch video must be 50 MB or smaller.");
-        videoInputRef.current?.focus();
-        return;
-      }
+    const videoExtension = videoFile ? resolveVideoExtension(videoFile) : null;
+    if (videoFile && !videoExtension) {
+      setVideoError("Choose an MP4, WebM, or MOV video file.");
+      videoInputRef.current?.focus();
+      return;
+    }
+    if (videoFile && videoFile.size > VIDEO_MAX_BYTES) {
+      setVideoError("Pitch video must be 50 MB or smaller.");
+      videoInputRef.current?.focus();
+      return;
     }
 
+    uploadInFlight.current = true;
     setUploading(true);
-    const supabase = createClient();
 
     try {
-      let uploadedVideoPath: string | null = null;
-      let uploadedVideoMime: string | null = null;
-      let uploadedVideoSize: number | null = null;
+      let attempt = uploadedAttempt.current;
+      if (attempt?.deck !== file || attempt.video !== videoFile) {
+        attempt = { id: crypto.randomUUID(), deck: file, video: videoFile };
+        const supabase = createClient();
+        const folder = `${teamId}/${attempt.id}`;
 
-      if (videoFile) {
-        const ext = resolveVideoExtension(videoFile) ?? "mp4";
-        const targetVideoPath = `${teamId}/pitch-video.${ext}`;
-        const mimeType =
-          ext === "webm"
-            ? "video/webm"
-            : ext === "mov"
-              ? "video/quicktime"
-              : "video/mp4";
-
-        setUploadStage("video");
-        const { error: videoUploadError } = await supabase.storage
-          .from("business-mandate-videos")
-          .upload(targetVideoPath, videoFile, {
-            contentType: mimeType,
-            upsert: true,
+        setUploadStage("deck");
+        const { error: deckError } = await supabase.storage
+          .from("business-mandate-decks")
+          .upload(`${folder}/pitch-deck.pdf`, file.slice(0, file.size, "application/pdf"), {
+            contentType: "application/pdf",
+            upsert: false,
           });
-
-        if (videoUploadError) {
-          setFormError(
-            "Could not upload the pitch video. Check the video size (50 MB max) and try again.",
-          );
+        if (deckError) {
+          setFormError("Could not upload your pitch deck. Check your connection and try again.");
           return;
         }
 
-        uploadedVideoPath = targetVideoPath;
-        uploadedVideoMime = mimeType;
-        uploadedVideoSize = videoFile.size;
-      }
+        if (videoFile && videoExtension) {
+          setUploadStage("video");
+          const contentType = videoExtension === "mov" ? "video/quicktime" : `video/${videoExtension}`;
+          const { error: videoError } = await supabase.storage
+            .from("business-mandate-videos")
+            .upload(`${folder}/pitch-video.${videoExtension}`, videoFile.slice(0, videoFile.size, contentType), {
+              contentType,
+              upsert: false,
+            });
+          if (videoError) {
+            setFormError("Could not upload your pitch video. Check your connection and try again.");
+            return;
+          }
+        }
 
-      setUploadStage("deck");
-      const { error: deckUploadError } = await supabase.storage
-        .from("business-mandate-decks")
-        .upload(deckPath, file, {
-          contentType: "application/pdf",
-          upsert: true,
-        });
-
-      if (deckUploadError) {
-        setFormError(
-          "Could not upload your pitch deck PDF. Check your connection and try again.",
-        );
-        return;
+        uploadedAttempt.current = attempt;
       }
 
       setUploadStage("saving");
-      const submittedAt = new Date().toISOString();
-      const { error: insertError } = await supabase
-        .from("business_mandate_submissions")
-        .insert({
-          team_id: teamId,
-          problem_statement_code: selectedStatement.code,
-          problem_statement_title: selectedStatement.title,
-          deck_path: deckPath,
-          video_path: uploadedVideoPath,
-          video_mime: uploadedVideoMime,
-          video_size_bytes: uploadedVideoSize,
-          submitted_at: submittedAt,
-        });
-
-      if (insertError) {
-        setFormError(
-          insertError.code === "23505"
-            ? "Your team has already recorded a submission. Refresh to view it."
-            : "Files uploaded, but we could not save your submission record. Refresh and try again.",
-        );
+      const result = await finalizeRoundOneSubmission({
+        attemptId: attempt.id,
+        problemCode: selectedStatement.code,
+        videoExtension,
+      });
+      if (!result.saved) {
+        setFormError(result.error);
         return;
       }
 
-      setSavedSubmission({
-        problemStatementCode: selectedStatement.code,
-        problemStatementTitle: selectedStatement.title,
-        deckPath,
-        videoPath: uploadedVideoPath,
-        videoSizeBytes: uploadedVideoSize,
-        submittedAt,
-      });
-      setFile(null);
-      setVideoFile(null);
+      setAwaitingReceipt(true);
       router.refresh();
     } catch {
-      setFormError(
-        "Could not reach the submission service. Refresh to check your submission before trying again.",
-      );
+      setFormError("Could not reach the submission service. Try again.");
     } finally {
+      uploadInFlight.current = false;
       setUploading(false);
       setUploadStage("");
     }
   }
 
   async function downloadDeck() {
-    if (openingDeck) return;
+    if (!activeSubmission || openingDeck) return;
     setOpeningDeck(true);
     setFormError("");
     try {
       const { data, error } = await createClient()
         .storage.from("business-mandate-decks")
-        .createSignedUrl(deckPath, 60, { download: "pitch-deck.pdf" });
+        .createSignedUrl(activeSubmission.deckPath, 60, { download: "pitch-deck.pdf" });
       if (error || !data) {
         setFormError("Could not download your deck. Please try again.");
         return;
@@ -365,7 +343,7 @@ export default function TeamDashboard({
             Team dashboard
           </h1>
           <p className="mt-2 text-sm text-white/65">
-            Round 1 is online. Pitch decks are due 10 January 2027.
+            Round 1 is online. Pitch decks are due by {ROUND_ONE_DEADLINE_LABEL}.
           </p>
         </div>
       </header>
@@ -489,7 +467,7 @@ export default function TeamDashboard({
                 activeSubmission?.problemStatementCode ?? selectedCode
               }
               onSelectCase={
-                hasSubmission || !statementsOpen
+                hasSubmission || !statementsOpen || deadlineClosed
                   ? undefined
                   : selectCaseForSubmission
               }
@@ -633,6 +611,14 @@ export default function TeamDashboard({
             ) : submissionUnavailable ? (
               <p role="alert" className="mt-5 text-sm text-red-300">
                 Could not check your submission. Refresh the page and try again.
+              </p>
+            ) : awaitingReceipt ? (
+              <p role="status" className="mt-5 text-sm text-emerald-200">
+                Submission saved. Loading your receipt…
+              </p>
+            ) : deadlineClosed ? (
+              <p role="status" className="mt-5 text-sm text-white/75">
+                Round 1 submissions closed at {ROUND_ONE_DEADLINE_LABEL}.
               </p>
             ) : !statementsOpen ? (
               <div className="mt-6 rounded-2xl border border-dashed border-white/25 bg-black/30 p-6">

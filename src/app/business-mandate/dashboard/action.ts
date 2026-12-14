@@ -1,0 +1,111 @@
+"use server";
+
+import { createClient as createPrivilegedClient } from "@supabase/supabase-js";
+import { PDFDocument } from "pdf-lib";
+import { z } from "zod";
+import { DECK_MAX_BYTES, VIDEO_MAX_BYTES, ACCEPTED_VIDEO_MIME_TO_EXT } from "@/data/businessMandateCases";
+import {
+  ROUND_ONE_DEADLINE_LABEL,
+  ROUND_ONE_MAX_SLIDES,
+  roundOneSubmissionClosed,
+} from "@/lib/business-mandate/round-one";
+import { createClient } from "@/lib/supabase/server";
+
+const inputSchema = z.object({
+  attemptId: z.string().uuid(),
+  problemCode: z.string().trim().min(1).max(60),
+  videoExtension: z.enum(["mp4", "webm", "mov"]).nullable(),
+});
+const closedMessage = `Round 1 submissions closed at ${ROUND_ONE_DEADLINE_LABEL}.`;
+
+export async function finalizeRoundOneSubmission(input: z.input<typeof inputSchema>) {
+  const parsed = inputSchema.safeParse(input);
+  if (!parsed.success) return { error: "Check your submission and try again." };
+  const { attemptId, problemCode, videoExtension } = parsed.data;
+
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user?.email_confirmed_at) return { error: "Sign in as your confirmed team lead to submit." };
+
+  const { data: team, error: teamError } = await supabase
+    .from("business_mandate_teams")
+    .select("id")
+    .eq("lead_user_id", user.id)
+    .maybeSingle();
+  if (teamError || !team) return { error: "Could not verify the registered team. Try again." };
+
+  const checkExisting = () => supabase
+    .from("business_mandate_submissions")
+    .select("team_id")
+    .eq("team_id", team.id)
+    .maybeSingle();
+  const { data: existing, error: lookupError } = await checkExisting();
+  if (lookupError) return { error: "Could not check your submission. Try again." };
+  if (existing) return { saved: true as const };
+
+  if (roundOneSubmissionClosed()) return { error: closedMessage };
+  const serverKey = process.env.BUSINESS_MANDATE_SUPABASE_SECRET_KEY;
+  if (!serverKey) return { error: "Submission verification is temporarily unavailable. Contact the organizers." };
+
+  const path = `${team.id}/${attemptId}`;
+  const deckPath = `${path}/pitch-deck.pdf`;
+  const videoPath = videoExtension ? `${path}/pitch-video.${videoExtension}` : null;
+  const [statement, deck, video] = await Promise.all([
+    supabase.from("business_mandate_problem_statements")
+      .select("code, title")
+      .eq("code", problemCode)
+      .eq("is_published", true)
+      .eq("is_active", true)
+      .maybeSingle(),
+    supabase.storage.from("business-mandate-decks").download(deckPath),
+    videoPath ? supabase.storage.from("business-mandate-videos").info(videoPath) : null,
+  ]);
+
+  if (statement.error) return { error: "Could not verify the problem statement. Try again." };
+  if (!statement.data) return { error: "Choose a currently published problem statement." };
+  if (deck.error || !deck.data) return { error: "Could not verify your uploaded PDF. Try submitting again." };
+  if (deck.data.size === 0 || deck.data.size > DECK_MAX_BYTES) return { error: "Choose a PDF of 20 MB or less." };
+
+  let slideCount: number;
+  try {
+    const pdf = await PDFDocument.load(await deck.data.arrayBuffer(), {
+      updateMetadata: false,
+      throwOnInvalidObject: true,
+    });
+    slideCount = pdf.getPageCount();
+  } catch {
+    return { error: "Could not read your PDF. Upload a valid, unencrypted pitch deck." };
+  }
+  if (!slideCount || slideCount > ROUND_ONE_MAX_SLIDES) {
+    return { error: `Your pitch deck has ${slideCount} pages. Upload a PDF with 1–${ROUND_ONE_MAX_SLIDES} slides.` };
+  }
+
+  const videoSize = video?.data?.size;
+  const videoMime = video?.data?.contentType?.split(";")[0].trim().toLowerCase();
+  if (
+    videoPath &&
+    (video?.error || !videoSize || videoSize > VIDEO_MAX_BYTES ||
+      !videoMime || ACCEPTED_VIDEO_MIME_TO_EXT.get(videoMime) !== videoExtension)
+  ) {
+    return { error: "Could not verify the pitch video. Choose an MP4, WebM, or MOV file of 50 MB or less." };
+  }
+
+  const service = createPrivilegedClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serverKey, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  });
+  const { error } = await service.from("business_mandate_submissions").insert({
+    team_id: team.id,
+    problem_statement_code: statement.data.code,
+    problem_statement_title: statement.data.title,
+    deck_path: deckPath,
+    slide_count: slideCount,
+    video_path: videoPath,
+    video_mime: videoMime ?? null,
+    video_size_bytes: videoSize ?? null,
+  });
+
+  if (error?.code === "23505" && (await checkExisting()).data) return { saved: true as const };
+  if (error?.code === "BM001") return { error: closedMessage };
+  if (error) return { error: "Your files uploaded, but the submission could not be saved. Try again." };
+  return { saved: true as const };
+}

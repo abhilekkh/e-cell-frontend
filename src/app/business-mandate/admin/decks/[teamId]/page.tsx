@@ -21,18 +21,10 @@ export default async function DeckPreviewPage({
   const id = z.string().uuid().safeParse(teamId);
   if (!id.success) notFound();
 
-  const [
-    { data: deckData, error: deckError },
-    { data: submission },
-    { data: team },
-    { data: videoObjects },
-  ] = await Promise.all([
-    supabase.storage
-      .from("business-mandate-decks")
-      .createSignedUrl(`${id.data}/pitch-deck.pdf`, 300),
+  const [{ data: submission }, { data: team }] = await Promise.all([
     supabase
       .from("business_mandate_submissions")
-      .select("problem_statement_code, problem_statement_title, video_path, submitted_at")
+      .select("problem_statement_code, problem_statement_title, deck_path, video_path, submitted_at")
       .eq("team_id", id.data)
       .maybeSingle(),
     supabase
@@ -40,23 +32,16 @@ export default async function DeckPreviewPage({
       .select("team_name, college")
       .eq("id", id.data)
       .maybeSingle(),
-    supabase.storage
-      .from("business-mandate-videos")
-      .list(id.data, { limit: 5 }),
   ]);
+  if (!submission) notFound();
 
-  const fallbackVideo = videoObjects?.find((item) =>
-    /^pitch-video\.(mp4|webm|mov)$/i.test(item.name),
-  )?.name;
-  const videoPath =
-    submission?.video_path ??
-    (fallbackVideo ? `${id.data}/${fallbackVideo}` : null);
-
-  const videoSigned = videoPath
-    ? await supabase.storage
-        .from("business-mandate-videos")
-        .createSignedUrl(videoPath, 300)
-    : null;
+  const videoPath = submission.video_path;
+  const [{ data: deckData, error: deckError }, videoSigned] = await Promise.all([
+    supabase.storage.from("business-mandate-decks").createSignedUrl(submission.deck_path, 300),
+    videoPath
+      ? supabase.storage.from("business-mandate-videos").createSignedUrl(videoPath, 300)
+      : null,
+  ]);
 
   return (
     <main className="mx-auto min-h-[80vh] max-w-6xl px-6 py-10">

@@ -21,35 +21,23 @@ export default async function VideoPreviewPage({
   const id = z.string().uuid().safeParse(teamId);
   if (!id.success) notFound();
 
-  const [{ data: submission }, { data: team }, { data: videoObjects }] =
-    await Promise.all([
-      supabase
-        .from("business_mandate_submissions")
-        .select("problem_statement_code, problem_statement_title, video_path")
-        .eq("team_id", id.data)
-        .maybeSingle(),
-      supabase
-        .from("business_mandate_teams")
-        .select("team_name, college")
-        .eq("id", id.data)
-        .maybeSingle(),
-      supabase.storage
-        .from("business-mandate-videos")
-        .list(id.data, { limit: 5 }),
-    ]);
+  const [{ data: submission }, { data: team }] = await Promise.all([
+    supabase
+      .from("business_mandate_submissions")
+      .select("problem_statement_code, problem_statement_title, video_path")
+      .eq("team_id", id.data)
+      .maybeSingle(),
+    supabase
+      .from("business_mandate_teams")
+      .select("team_name, college")
+      .eq("id", id.data)
+      .maybeSingle(),
+  ]);
+  if (!submission?.video_path) notFound();
 
-  const fallbackVideo = videoObjects?.find((item) =>
-    /^pitch-video\.(mp4|webm|mov)$/i.test(item.name),
-  )?.name;
-  const videoPath =
-    submission?.video_path ??
-    (fallbackVideo ? `${id.data}/${fallbackVideo}` : null);
-
-  const signed = videoPath
-    ? await supabase.storage
-        .from("business-mandate-videos")
-        .createSignedUrl(videoPath, 300)
-    : null;
+  const signed = await supabase.storage
+    .from("business-mandate-videos")
+    .createSignedUrl(submission.video_path, 300);
 
   return (
     <main className="mx-auto min-h-[80vh] max-w-5xl px-6 py-10">

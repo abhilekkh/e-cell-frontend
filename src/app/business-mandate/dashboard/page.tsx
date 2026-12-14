@@ -9,6 +9,7 @@ import {
   type TeamUpdate,
   type TeamUpdateCategory,
 } from "@/data/businessMandateCases";
+import { roundOneSubmissionClosed } from "@/lib/business-mandate/round-one";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -58,19 +59,11 @@ export default async function DashboardPage({
   const { registered, signout } = await searchParams;
   const members = roster.safeParse(team.members);
   const [
-    { data: decks, error: deckError },
-    { data: videos },
-    { data: submissionRow },
+    { data: submissionRow, error: submissionError },
     { data: dbStatements },
     { data: dbUpdates },
     { data: result, error: resultError },
   ] = await Promise.all([
-    supabase.storage
-      .from("business-mandate-decks")
-      .list(team.id, { limit: 1, search: "pitch-deck.pdf" }),
-    supabase.storage
-      .from("business-mandate-videos")
-      .list(team.id, { limit: 5 }),
     supabase
       .from("business_mandate_submissions")
       .select(
@@ -98,10 +91,6 @@ export default async function DashboardPage({
       .maybeSingle(),
   ]);
 
-  const savedDeck = decks?.find((deck) => deck.name === "pitch-deck.pdf");
-  const savedVideo = videos?.find((video) =>
-    /^pitch-video\.(mp4|webm|mov)$/i.test(video.name),
-  );
   const problemStatements: ProblemStatement[] = (dbStatements ?? []).map(
     (row) => ({
       code: row.code,
@@ -132,22 +121,11 @@ export default async function DashboardPage({
         problemStatementCode: submissionRow.problem_statement_code,
         problemStatementTitle: submissionRow.problem_statement_title,
         deckPath: submissionRow.deck_path,
-        videoPath:
-          submissionRow.video_path ??
-          (savedVideo ? `${team.id}/${savedVideo.name}` : null),
-        videoSizeBytes: submissionRow.video_size_bytes ?? null,
+        videoPath: submissionRow.video_path,
+        videoSizeBytes: submissionRow.video_size_bytes,
         submittedAt: submissionRow.submitted_at,
       }
-    : savedDeck
-      ? {
-          problemStatementCode: null,
-          problemStatementTitle: null,
-          deckPath: `${team.id}/pitch-deck.pdf`,
-          videoPath: savedVideo ? `${team.id}/${savedVideo.name}` : null,
-          videoSizeBytes: null,
-          submittedAt: savedDeck.created_at ?? null,
-        }
-      : null;
+    : null;
 
   const resultStatus = z
   .enum(["qualified", "not_qualified"])
@@ -165,7 +143,8 @@ const roundOneResult = resultError
       problemStatements={problemStatements}
       updates={updates}
       submission={submission}
-      submissionUnavailable={Boolean(deckError)}
+      submissionUnavailable={Boolean(submissionError)}
+      submissionsClosed={roundOneSubmissionClosed()}
       roundOneResult={roundOneResult}
     >
       {registered === "1" && (

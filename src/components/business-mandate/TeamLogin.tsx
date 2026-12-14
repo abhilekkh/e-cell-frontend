@@ -73,7 +73,7 @@ export default function TeamLogin({
         </p>
       </div>
       <section data-mandate-box className={`${styles.sectionBox} p-6 sm:p-8`}>
-        <form onSubmit={signIn} className="grid gap-4">
+        <form method="post" onSubmit={signIn} className="grid gap-4">
           <label className="grid gap-2 text-sm">
             {organizer ? "Organizer email" : "Team lead email"}
             <input

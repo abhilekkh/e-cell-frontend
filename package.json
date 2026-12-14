@@ -26,6 +26,7 @@
     "lucide-react": "^0.544.0",
     "next": "^16.0.7",
     "nodemailer": "^10.6.7",
+    "pdf-lib": "^1.17.1",
     "react": "^19.2.1",
     "react-confetti": "^6.4.0",
     "react-dom": "^19.2.1",
