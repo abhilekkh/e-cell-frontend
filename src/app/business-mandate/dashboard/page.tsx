@@ -169,12 +169,17 @@ const roundOneResult = resultError
       roundOneResult={roundOneResult}
     >
       {registered === "1" && (
-        <p
+        <div
           role="status"
-          className="mt-5 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100"
+          className="mt-5 space-y-1.5 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100"
         >
-          Team registered successfully. Your team details are saved below.
-        </p>
+          <p className="font-semibold">Your team is registered.</p>
+          <p className="text-white/75">
+            Look out for competition updates from E-Cell, MIT Manipal. If one
+            lands in Gmail’s Spam folder, open it and select{" "}
+            <strong>Not spam</strong>.
+          </p>
+        </div>
       )}
       {signout === "failed" && (
         <p role="alert" className="mt-5 text-sm text-red-300">

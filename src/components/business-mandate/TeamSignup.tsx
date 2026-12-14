@@ -131,11 +131,17 @@ export default function TeamSignup() {
               Look for a confirmation email at{" "}
               <strong className="break-all text-white">{email}</strong>.
             </p>
-            <p className="mt-4 rounded-xl border border-white/15 bg-black/25 px-4 py-3 text-sm leading-6 text-white/75">
-              Select <strong className="text-white">Confirm my email</strong> in
-              the message to open the team details form. If it hasn’t arrived,
-              check your spam folder.
-            </p>
+            <div className="mt-4 space-y-2 rounded-xl border border-white/15 bg-black/25 px-4 py-3 text-sm leading-6 text-white/75">
+              <p>
+                Select <strong className="text-white">Confirm my email</strong>{" "}
+                in the message to open the team details form.
+              </p>
+              <p>
+                Can’t find it? Check Spam for the email from E-Cell, MIT
+                Manipal. In Gmail, open it and choose{" "}
+                <strong className="text-white">Not spam</strong>.
+              </p>
+            </div>
             <button
               type="button"
               onClick={() => setComplete(false)}
