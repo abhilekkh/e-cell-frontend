@@ -190,7 +190,7 @@ export default function AdminProblemStatementsPanel({
       .toLowerCase()
       .replace(/[^a-z0-9._-]+/g, "-")
       .replace(/^-+/, "");
-    const targetPath = `${safeFolder}/${Date.now()}-${safeName || "brief.pdf"}`;
+    const targetPath = `${safeFolder}/${crypto.randomUUID()}-${safeName || "brief.pdf"}`;
 
     setUploadingPdf(true);
     try {
@@ -198,7 +198,7 @@ export default function AdminProblemStatementsPanel({
         .storage.from("business-mandate-ps-files")
         .upload(targetPath, file, {
           contentType: "application/pdf",
-          upsert: true,
+          upsert: false,
         });
       if (error) {
         setPdfError("Could not upload case PDF. Check permissions and try again.");
@@ -669,11 +669,6 @@ export default function AdminProblemStatementsPanel({
 
                   <form action={deleteProblemStatement}>
                     <input type="hidden" name="code" value={item.code} />
-                    <input
-                      type="hidden"
-                      name="attachmentPath"
-                      value={item.attachmentPath ?? ""}
-                    />
                     <button
                       type="submit"
                       aria-label={`Delete ${item.title}`}

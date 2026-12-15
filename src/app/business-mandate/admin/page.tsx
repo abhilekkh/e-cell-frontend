@@ -13,9 +13,12 @@ import {
   type TeamUpdate,
   type TeamUpdateCategory,
 } from "@/data/businessMandateCases";
-import { getTeamUpdateMailConfig, getTeamUpdateRecipients } from "@/lib/business-mandate/team-update-email";
-import { adminPath, getOrganizerSession } from "./access";
+import { getTeamUpdateMailConfig } from "@/lib/business-mandate/team-update-email";
+import { getTeamUpdateRecipients } from "@/lib/business-mandate/team-update-recipients";
+import { adminPath, getAuthorizedOrganizerSession } from "./access";
 import { publishResults, signOutOrganizer } from "./actions";
+
+export const maxDuration = 60;
 
 export const metadata: Metadata = {
   title: "Organizer dashboard | Business Mandate",
@@ -77,12 +80,15 @@ const notices = new Map<string, [string, "status" | "alert"]>([
   ["ps-invalid", ["Check all required problem statement fields.", "alert"]],
   ["ps-save-error", ["Could not save the problem statement. Try again.", "alert"]],
   ["ps-publish-error", ["Could not update publish state. Try again.", "alert"]],
+  ["ps-in-use", ["This problem statement is used by a submitted deck. Move it to draft to hide it.", "alert"]],
+  ["ps-attachment-cleanup", ["Problem statement deleted. Its attachment could not be removed.", "alert"]],
   ["ps-delete-error", ["Could not delete the problem statement. Try again.", "alert"]],
   ["update-sent", ["Update posted to all registered team dashboards.", "status"]],
+  ["update-email-queued", ["Update posted to team dashboards. Team lead emails are being sent.", "status"]],
   ["update-sent-email", ["Update posted to team dashboards. Gmail accepted the email for all recipients.", "status"]],
   ["update-email-partial", ["Update posted to team dashboards. Gmail accepted the email for only some recipients.", "alert"]],
   ["update-email-failed", ["Update posted to team dashboards. Email delivery could not be confirmed.", "alert"]],
-  ["update-email-empty", ["Update posted to team dashboards. There are no valid member email addresses yet.", "status"]],
+  ["update-email-empty", ["Update posted to team dashboards. There are no verified team lead email addresses yet.", "status"]],
   ["update-deleted", ["Update deleted.", "status"]],
   ["update-invalid", ["Enter a valid update title and message.", "alert"]],
   ["update-error", ["Could not send the update. Try again.", "alert"]],
@@ -100,8 +106,8 @@ export default async function OrganizerDashboard({
 }: {
   searchParams: Promise<{ notice?: string; tab?: string }>;
 }) {
-  const supabase = await getOrganizerSession();
-  const [{ data, error }, { data: dbStatements }, { data: dbUpdates }] =
+  const supabase = await getAuthorizedOrganizerSession();
+  const [{ data, error }, { data: dbStatements }, { data: dbUpdates }, { data: leadEmails }] =
     await Promise.all([
       supabase.rpc("business_mandate_review_teams"),
       supabase
@@ -116,6 +122,7 @@ export default async function OrganizerDashboard({
         .select("id, title, message, category, created_at")
         .order("created_at", { ascending: false })
         .limit(30),
+      supabase.rpc("business_mandate_update_recipients"),
     ]);
 
   const parsed = reviewList.safeParse(data);
@@ -150,7 +157,7 @@ export default async function OrganizerDashboard({
     createdAt: row.created_at,
   }));
 
-  const recipientEmails = getTeamUpdateRecipients(teams);
+  const recipientEmails = getTeamUpdateRecipients(leadEmails);
 
   const submitted = teams.filter((team) => team.has_deck).length;
   const videosCount = teams.filter((team) => team.has_video).length;

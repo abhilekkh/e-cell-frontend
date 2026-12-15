@@ -54,10 +54,9 @@ export function formatBytes(bytes: number): string {
 
 export function getPsAttachmentUrl(attachmentPath?: string | null): string | null {
   if (!attachmentPath) return null;
-  const baseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!baseUrl) return null;
-  const cleaned = attachmentPath.replace(/^\/+/, "");
-  return `${baseUrl}/storage/v1/object/public/business-mandate-ps-files/${cleaned}`;
+  const parts = attachmentPath.split("/");
+  if (parts.length !== 2) return null;
+  return "/business-mandate/briefs/" + parts.map(encodeURIComponent).join("/");
 }
 
 export const defaultProblemStatements: ProblemStatement[] = [

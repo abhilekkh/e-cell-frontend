@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { REGISTRATION_DEADLINE, REGISTRATION_DEADLINE_LABEL } from "@/lib/business-mandate/registration";
 import { ROUND_ONE_DEADLINE, ROUND_ONE_DEADLINE_LABEL } from "@/lib/business-mandate/round-one";
 import {
   AnimatePresence,
@@ -60,9 +61,8 @@ const milestones = [
   {
     date: "25 DEC 2026",
     title: "Registrations close",
-    iso: "2026-12-25T00:00:00+05:30",
-    detail:
-      "The brochure lists 25 December as the final registration date. The exact closing time will be announced by the organizers.",
+    iso: REGISTRATION_DEADLINE,
+    detail: `Register your team by ${REGISTRATION_DEADLINE_LABEL}.`,
   },
   {
     date: "10 JAN 2027",

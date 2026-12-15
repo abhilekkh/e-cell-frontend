@@ -9,12 +9,14 @@ export const metadata: Metadata = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; portal?: string }>;
+  searchParams: Promise<{ error?: string; portal?: string; password?: string }>;
 }) {
-  const { error, portal } = await searchParams;
+  const { error, portal, password } = await searchParams;
   return (
     <TeamLogin
       confirmationError={error === "confirmation"}
+      organizerAccessError={error === "organizer-access"}
+      passwordUpdated={password === "updated"}
       organizer={portal === "admin"}
     />
   );

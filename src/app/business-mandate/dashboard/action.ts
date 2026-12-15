@@ -10,6 +10,7 @@ import {
   roundOneSubmissionClosed,
 } from "@/lib/business-mandate/round-one";
 import { createClient } from "@/lib/supabase/server";
+import { matchesVideoContainer } from "@/lib/business-mandate/video-container";
 
 const inputSchema = z.object({
   attemptId: z.string().uuid(),
@@ -63,18 +64,24 @@ export async function finalizeRoundOneSubmission(input: z.input<typeof inputSche
       .eq("is_published", true)
       .eq("is_active", true)
       .maybeSingle(),
-    supabase.storage.from("business-mandate-decks").download(deckPath),
+    supabase.storage.from("business-mandate-decks").info(deckPath),
     videoPath ? supabase.storage.from("business-mandate-videos").info(videoPath) : null,
   ]);
 
   if (statement.error) return { error: "Could not verify the problem statement. Try again." };
   if (!statement.data) return { error: "Choose a currently published problem statement." };
   if (deck.error || !deck.data) return { error: "Could not verify your uploaded PDF. Try submitting again." };
-  if (deck.data.size === 0 || deck.data.size > DECK_MAX_BYTES) return { error: "Choose a PDF of 20 MB or less." };
+  const pdfSize = deck.data.size;
+  if (!pdfSize || pdfSize > DECK_MAX_BYTES) return { error: "Choose a PDF of 20 MB or less." };
+
+  const { data: pdfFile, error: pdfError } = await supabase.storage
+    .from("business-mandate-decks").download(deckPath);
+  if (pdfError || !pdfFile) return { error: "Could not read the uploaded deck. Try again." };
+  if (pdfFile.size !== pdfSize) return { error: "Could not verify the uploaded PDF size. Choose the file again." };
 
   let slideCount: number;
   try {
-    const pdf = await PDFDocument.load(await deck.data.arrayBuffer(), {
+    const pdf = await PDFDocument.load(await pdfFile.arrayBuffer(), {
       updateMetadata: false,
       throwOnInvalidObject: true,
     });
@@ -94,6 +101,29 @@ export async function finalizeRoundOneSubmission(input: z.input<typeof inputSche
       !videoMime || ACCEPTED_VIDEO_MIME_TO_EXT.get(videoMime) !== videoExtension)
   ) {
     return { error: "Could not verify the pitch video. Choose an MP4, WebM, or MOV file of 50 MB or less." };
+  }
+
+  if (videoPath && videoExtension) {
+    const store = supabase.storage.from("business-mandate-videos");
+    const { data: signed } = await store.createSignedUrl(videoPath, 60);
+    if (!signed) return { error: "Could not verify the uploaded video. Try again." };
+    try {
+      const response = await fetch(signed.signedUrl, {
+        headers: { Range: "bytes=0-4095" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+      });
+      const length = Number(response.headers.get("content-length"));
+      if (response.status !== 206 || !length || length > 4096) {
+        await response.body?.cancel();
+        return { error: "Could not verify the uploaded video. Try again." };
+      }
+      if (!matchesVideoContainer(new Uint8Array(await response.arrayBuffer()), videoExtension)) {
+        return { error: "The pitch video does not match its format. Choose an MP4, WebM, or MOV file." };
+      }
+    } catch {
+      return { error: "Could not verify the uploaded video. Try again." };
+    }
   }
 
   const service = createPrivilegedClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serverKey, {
@@ -124,6 +154,9 @@ export async function finalizeRoundOneSubmission(input: z.input<typeof inputSche
   if (error) {
     const code = /^[0-9A-Z]{5}$/.test(error.code) ? error.code : undefined;
     console.error("Business Mandate submission save rejected", { status, code });
+    if (code === "42501") {
+      return { error: "The submission server is missing database permissions. Contact the organizers." };
+    }
     if (status === 401 || status === 403) {
       return { error: "Supabase refused the submission server’s credentials. Contact the organizers." };
     }

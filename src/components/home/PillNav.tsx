@@ -197,7 +197,7 @@ export default function PillNav({
   return (
     <div className={`relative w-full flex items-center justify-between md:justify-start ${className}`} style={cssVars}>
       {/* Logo button */}
-      <a
+      <Link
         href="/"
         aria-label="Home"
         onMouseEnter={handleLogoEnter}
@@ -213,7 +213,7 @@ export default function PillNav({
           className="w-full h-full object-contain block"
           style={{ filter: "brightness(0) invert(1)" }}
         />
-      </a>
+      </Link>
 
       {/* Desktop nav pills */}
       <div

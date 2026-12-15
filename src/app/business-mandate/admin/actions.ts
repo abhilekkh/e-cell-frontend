@@ -1,9 +1,11 @@
 "use server";
 
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { getTeamUpdateMailConfig, getTeamUpdateRecipients, sendTeamUpdateEmail } from "@/lib/business-mandate/team-update-email";
+import { getTeamUpdateMailConfig, sendTeamUpdateEmail } from "@/lib/business-mandate/team-update-email";
+import { getTeamUpdateRecipients } from "@/lib/business-mandate/team-update-recipients";
 import {
   adminLoginPath,
   adminPath,
@@ -16,8 +18,11 @@ const decision = z.object({
   status: z.enum(["qualified", "not_qualified"]),
 });
 
+const problemCode = z.string().trim().max(60).regex(/^[a-z0-9-]+$/);
+const briefPath = /^[a-z0-9-]+\/[a-z0-9._-]+\.pdf$/;
+
 const problemStatementSchema = z.object({
-  originalCode: z.string().trim().optional().or(z.literal("")),
+  originalCode: problemCode.optional().or(z.literal("")),
   code: z.string().trim().max(60).optional().or(z.literal("")),
   number: z.string().trim().max(10).optional().or(z.literal("")),
   track: z.string().trim().max(80).optional().or(z.literal("")),
@@ -48,7 +53,7 @@ const updateSchema = z.object({
 });
 
 export async function saveDecision(form: FormData) {
-  const supabase = await getOrganizerSession();
+  const supabase = await getAuthorizedOrganizerSession();
   const parsed = decision.safeParse({
     teamId: form.get("teamId"),
     status: form.get("status"),
@@ -71,7 +76,7 @@ export async function saveDecision(form: FormData) {
 }
 
 export async function publishResults(form: FormData) {
-  const supabase = await getOrganizerSession();
+  const supabase = await getAuthorizedOrganizerSession();
   if (form.get("confirm") !== "yes") redirect(`${adminPath}?notice=confirm`);
 
   const { data: count, error } = await supabase.rpc(
@@ -203,6 +208,13 @@ export async function saveProblemStatement(form: FormData): Promise<{
     (rawNumber ?? "").trim() || String(resolvedOrder).padStart(2, "0");
 
   const now = new Date().toISOString();
+  const { data: previous, error: lookupError } = originalCode
+    ? await supabase.from("business_mandate_problem_statements")
+        .select("published_at, updated_at").eq("code", originalCode).maybeSingle()
+    : { data: null, error: null };
+  if (lookupError || (originalCode && !previous)) {
+    return { error: "Could not load the original problem statement. Refresh and try again." };
+  }
   const payload = {
     code: normalizedCode,
     number: resolvedNumber,
@@ -216,36 +228,18 @@ export async function saveProblemStatement(form: FormData): Promise<{
     attachment_path: attachmentPath || null,
     is_active: true,
     is_published: isPublished,
-    published_at: isPublished ? now : null,
+    published_at: isPublished ? previous?.published_at ?? now : null,
     updated_at: now,
   };
 
-  if (originalCode && originalCode === normalizedCode) {
-    const { error } = await supabase
-      .from("business_mandate_problem_statements")
-      .update(payload)
-      .eq("code", originalCode);
-    if (error) {
-      return {
-        error: "Could not update the problem statement. Please try again.",
-      };
-    }
-  } else {
-    if (originalCode && originalCode !== normalizedCode) {
-      await supabase
-        .from("business_mandate_problem_statements")
-        .delete()
-        .eq("code", originalCode);
-    }
-    const { error } = await supabase
-      .from("business_mandate_problem_statements")
-      .upsert(payload, { onConflict: "code" });
-    if (error) {
-      return {
-        error: "Could not save the problem statement. Please try again.",
-      };
-    }
-  }
+  const request = supabase.from("business_mandate_problem_statements");
+  const { data: saved, error } = await (originalCode && previous
+    ? request.update(payload).eq("code", originalCode).eq("updated_at", previous.updated_at)
+    : request.insert(payload))
+    .select("code").maybeSingle();
+  if (error?.code === "23505") return { error: "A problem statement already uses that code." };
+  if (error && ["23001", "23503"].includes(error.code)) return { error: "Keep the existing code for a problem statement used by a submitted deck." };
+  if (error || !saved) return { error: "Could not save the problem statement. Refresh and try again." };
 
   revalidatePath(adminPath);
   revalidatePath("/business-mandate");
@@ -267,7 +261,8 @@ export async function toggleProblemStatementPublish(form: FormData) {
         published_at: now,
         updated_at: now,
       })
-      .eq("is_active", true);
+      .eq("is_active", true)
+      .eq("is_published", false);
     if (error) redirect(`${adminPath}?tab=statements&notice=ps-publish-error`);
 
     revalidatePath(adminPath);
@@ -302,7 +297,8 @@ export async function toggleProblemStatementPublish(form: FormData) {
         published_at: publish ? now : null,
         updated_at: now,
       })
-      .eq("code", code);
+      .eq("code", code)
+      .eq("is_published", !publish);
     if (error) redirect(`${adminPath}?tab=statements&notice=ps-publish-error`);
 
     revalidatePath(adminPath);
@@ -318,31 +314,36 @@ export async function toggleProblemStatementPublish(form: FormData) {
 
 export async function deleteProblemStatement(form: FormData) {
   const supabase = await getAuthorizedOrganizerSession();
-  const code = z
-    .string()
-    .trim()
-    .regex(/^[a-z0-9-]+$/)
-    .safeParse(form.get("code"));
+  const code = problemCode.safeParse(form.get("code"));
   if (!code.success) redirect(`${adminPath}?tab=statements&notice=ps-invalid`);
 
-  const attachmentPath = String(form.get("attachmentPath") ?? "").trim();
-  if (attachmentPath) {
-    await supabase.storage
-      .from("business-mandate-ps-files")
-      .remove([attachmentPath]);
-  }
-
-  const { error } = await supabase
+  const { data: deleted, error } = await supabase
     .from("business_mandate_problem_statements")
     .delete()
-    .eq("code", code.data);
+    .eq("code", code.data)
+    .select("attachment_path")
+    .maybeSingle();
+  if (error && ["23001", "23503"].includes(error.code)) redirect(`${adminPath}?tab=statements&notice=ps-in-use`);
+  if (error || !deleted) redirect(`${adminPath}?tab=statements&notice=ps-delete-error`);
 
-  if (error) redirect(`${adminPath}?tab=statements&notice=ps-delete-error`);
+  let cleanupFailed = false;
+  const attachmentPath = deleted.attachment_path;
+  if (attachmentPath && briefPath.test(attachmentPath)) {
+    const { data: remaining, error: lookupError } = await supabase
+      .from("business_mandate_problem_statements")
+      .select("code").eq("attachment_path", attachmentPath).limit(1);
+    if (lookupError) cleanupFailed = true;
+    else if (!remaining?.length) {
+      const { error: storageError } = await supabase.storage
+        .from("business-mandate-ps-files").remove([attachmentPath]);
+      cleanupFailed = Boolean(storageError);
+    }
+  }
 
   revalidatePath(adminPath);
   revalidatePath("/business-mandate");
   revalidatePath("/business-mandate/dashboard");
-  redirect(`${adminPath}?tab=statements&notice=ps-deleted`);
+  redirect(`${adminPath}?tab=statements&notice=${cleanupFailed ? "ps-attachment-cleanup" : "ps-deleted"}`);
 }
 
 export async function sendTeamUpdate(form: FormData) {
@@ -361,43 +362,35 @@ export async function sendTeamUpdate(form: FormData) {
     redirect(`${adminPath}?tab=updates&notice=update-invalid`);
   }
 
-  const { error } = await supabase.from("business_mandate_updates").insert({
+  const { data: posted, error } = await supabase.from("business_mandate_updates").insert({
     title: parsed.data.title,
     category: parsed.data.category,
     message: parsed.data.message,
     created_by: user?.id ?? null,
-  });
+  }).select("id").single();
 
-  if (error) {
-    redirect(`${adminPath}?tab=updates&notice=update-error`);
-  }
+  if (error || !posted) redirect(`${adminPath}?tab=updates&notice=update-error`);
 
   let notice = "update-sent";
   const smtp = getTeamUpdateMailConfig();
-
   if (smtp) {
-    // The announcement is already saved. Report email failures separately.
-    notice = "update-email-failed";
-    try {
-      const { data: teams, error: recipientError } = await supabase.rpc(
-        "business_mandate_review_teams",
-      );
-      if (recipientError || !Array.isArray(teams)) {
-        console.error("Could not load Business Mandate email recipients", {
-          code: recipientError?.code,
+    const { data: leadEmails, error: recipientError } = await supabase.rpc("business_mandate_update_recipients");
+    if (recipientError || !Array.isArray(leadEmails)) {
+      notice = "update-email-failed";
+      console.error("Could not load Business Mandate email recipients", { code: recipientError?.code });
+    } else {
+      const recipients = getTeamUpdateRecipients(leadEmails);
+      notice = recipients.length ? "update-email-queued" : "update-email-empty";
+      if (recipients.length) {
+        after(async () => {
+          try {
+            const delivery = await sendTeamUpdateEmail(smtp, recipients, parsed.data);
+            console.info("Business Mandate update email delivery", { updateId: posted.id, ...delivery });
+          } catch {
+            console.error("Business Mandate update email failed", { updateId: posted.id });
+          }
         });
-      } else {
-        const recipients = getTeamUpdateRecipients(teams);
-        if (recipients.length === 0) {
-          notice = "update-email-empty";
-        } else {
-          const accepted = await sendTeamUpdateEmail(smtp, recipients, parsed.data);
-          if (accepted === recipients.length) notice = "update-sent-email";
-          else if (accepted > 0) notice = "update-email-partial";
-        }
       }
-    } catch {
-      console.error("Could not prepare Business Mandate update emails");
     }
   }
 

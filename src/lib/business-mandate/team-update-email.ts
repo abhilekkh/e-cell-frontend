@@ -1,24 +1,10 @@
 import "server-only";
 
 import { createTransport } from "nodemailer";
-import { z } from "zod";
 
-const recipient = z.object({ email: z.string().trim().toLowerCase().email() });
+import { getSiteOrigin } from "@/lib/site-origin";
+
 const MAX_RECIPIENTS_PER_MESSAGE = 50;
-
-export function getTeamUpdateRecipients(teams: { members?: unknown }[]) {
-  const emails = new Set<string>();
-
-  for (const team of teams) {
-    if (!Array.isArray(team?.members)) continue;
-    for (const member of team.members) {
-      const parsed = recipient.safeParse(member);
-      if (parsed.success) emails.add(parsed.data.email);
-    }
-  }
-
-  return [...emails];
-}
 
 export function getTeamUpdateMailConfig() {
   const user = process.env.BUSINESS_MANDATE_SMTP_USER?.trim();
@@ -45,12 +31,12 @@ function escapeHtml(value: string) {
 }
 
 function formatTeamUpdateEmail(update: { title: string; message: string }) {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  const siteUrl = getSiteOrigin();
   const dashboardUrl = siteUrl
     ? new URL("/business-mandate/dashboard", siteUrl).href
     : null;
   const reason =
-    "You’re receiving this update because your email is listed on a registered Business Mandate team.";
+    "You’re receiving this update because you are the lead of a registered Business Mandate team.";
   const button = dashboardUrl
     ? `<p style="margin:24px 0 0"><a href="${escapeHtml(dashboardUrl)}" style="display:inline-block;border-radius:8px;background:#181818;color:#ffffff;font-size:15px;font-weight:bold;line-height:22px;padding:12px 18px;text-decoration:none">Open team dashboard</a></p>`
     : "";
@@ -114,13 +100,17 @@ export async function sendTeamUpdateEmail(
 
   const message = formatTeamUpdateEmail(update);
   let accepted = 0;
+  let attempted = 0;
+  const sendUntil = Date.now() + 25_000;
 
   for (
     let index = 0;
     index < recipients.length;
     index += MAX_RECIPIENTS_PER_MESSAGE
   ) {
+    if (Date.now() >= sendUntil) break;
     const bcc = recipients.slice(index, index + MAX_RECIPIENTS_PER_MESSAGE);
+    attempted += bcc.length;
     try {
       const delivery = await transport.sendMail({
         from: { name: "E-Cell, MIT Manipal", address: auth.user },
@@ -135,9 +125,9 @@ export async function sendTeamUpdateEmail(
         code: smtpError.code,
         responseCode: smtpError.responseCode,
       });
-      break;
     }
   }
+  transport.close();
 
-  return accepted;
+  return { accepted, attempted, total: recipients.length };
 }

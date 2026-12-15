@@ -16,6 +16,6 @@ export async function getOrganizerSession() {
 export async function getAuthorizedOrganizerSession() {
   const supabase = await getOrganizerSession();
   const { data, error } = await supabase.rpc("is_business_mandate_admin");
-  if (error || data !== true) redirect(adminPath);
+  if (error || data !== true) redirect(`${adminLoginPath}&error=organizer-access`);
   return supabase;
 }

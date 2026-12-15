@@ -8,9 +8,13 @@ import styles from "./mandate.module.css";
 
 export default function TeamLogin({
   confirmationError = false,
+  organizerAccessError = false,
+  passwordUpdated = false,
   organizer = false,
 }: {
   confirmationError?: boolean;
+  organizerAccessError?: boolean;
+  passwordUpdated?: boolean;
   organizer?: boolean;
 }) {
   const router = useRouter();
@@ -18,7 +22,7 @@ export default function TeamLogin({
   const [error, setError] = useState(
     confirmationError
       ? "That confirmation link is missing, invalid, or expired."
-      : "",
+      : organizerAccessError ? "This account does not have organizer access." : "",
   );
   const input =
     "w-full rounded-lg border border-white/25 bg-black/45 px-3 py-2.5 text-white";
@@ -73,6 +77,7 @@ export default function TeamLogin({
         </p>
       </div>
       <section data-mandate-box className={`${styles.sectionBox} p-6 sm:p-8`}>
+        {passwordUpdated && <p role="status" className="mb-4 text-sm text-emerald-200">Password updated. Sign in with your new password.</p>}
         <form method="post" onSubmit={signIn} className="grid gap-4">
           <label className="grid gap-2 text-sm">
             {organizer ? "Organizer email" : "Team lead email"}
@@ -107,6 +112,9 @@ export default function TeamLogin({
             </p>
           )}
         </form>
+        <Link href="/business-mandate/recover" className="mt-6 mr-5 inline-block text-sm text-white/70 underline underline-offset-4 hover:text-white">
+          Forgot password?
+        </Link>
         {!organizer && (
           <Link
             href="/business-mandate/register"

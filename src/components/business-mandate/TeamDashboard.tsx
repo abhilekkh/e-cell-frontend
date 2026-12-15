@@ -32,6 +32,7 @@ import {
   type ProblemStatement,
   type TeamUpdate,
 } from "@/data/businessMandateCases";
+import RoundOneRules from "./RoundOneRules";
 import ProblemStatementsShowcase from "./ProblemStatementsShowcase";
 import styles from "./mandate.module.css";
 
@@ -42,19 +43,6 @@ const sections = [
   ["updates", "Updates"],
   ["results", "Results"],
 ] as const;
-
-const checklist = [
-  "Problem and its root cause",
-  "Target customer and customer persona",
-  "Proposed solution",
-  "Business model and revenue streams",
-  "Market size (TAM, SAM and SOM), with sources",
-  "Competitors and what sets your solution apart",
-  "Go-to-market plan",
-  "Unit economics or rough financial projections",
-  "Key risks and how you would reduce them",
-  "Team",
-];
 
 const updateCategoryLabel = new Map<TeamUpdate["category"], string>([
   ["announcement", "Announcement"],
@@ -80,6 +68,7 @@ export default function TeamDashboard({
   submission,
   submissionUnavailable,
   submissionsClosed,
+  serverTime,
   roundOneResult,
 }: {
   children: ReactNode;
@@ -89,6 +78,7 @@ export default function TeamDashboard({
   submission: TeamSubmissionSummary | null;
   submissionUnavailable: boolean;
   submissionsClosed: boolean;
+  serverTime: number;
   roundOneResult: "qualified" | "not_qualified" | "pending" | "unavailable";
 }) {
   const router = useRouter();
@@ -98,6 +88,7 @@ export default function TeamDashboard({
   const videoInputId = useId();
 
   const [deadlineClosed, setDeadlineClosed] = useState(submissionsClosed);
+  const clockOffset = useRef(0);
   const [awaitingReceipt, setAwaitingReceipt] = useState(false);
   const [section, setSection] = useState<(typeof sections)[number][0]>("rules");
   const [selectedCode, setSelectedCode] = useState<string>("");
@@ -134,12 +125,13 @@ export default function TeamDashboard({
   const latestUpdate = updates[0] ?? null;
 
   useEffect(() => {
-    if (deadlineClosed) return;
+    clockOffset.current = serverTime - Date.now();
+    if (submissionsClosed || deadlineClosed) return;
     const timer = setInterval(() => {
-      if (roundOneSubmissionClosed()) setDeadlineClosed(true);
+      if (roundOneSubmissionClosed(Date.now() + clockOffset.current)) setDeadlineClosed(true);
     }, 1000);
     return () => clearInterval(timer);
-  }, [deadlineClosed]);
+  }, [deadlineClosed, serverTime, submissionsClosed]);
 
   useEffect(() => {
     if (!videoFile) {
@@ -185,7 +177,7 @@ export default function TeamDashboard({
     event.preventDefault();
     if (uploadInFlight.current || awaitingReceipt || hasSubmission || submissionUnavailable || !statementsOpen)
       return;
-    if (deadlineClosed || roundOneSubmissionClosed()) {
+    if (submissionsClosed || deadlineClosed || roundOneSubmissionClosed(Date.now() + clockOffset.current)) {
       setDeadlineClosed(true);
       return;
     }
@@ -210,6 +202,12 @@ export default function TeamDashboard({
     }
     if (videoFile && videoFile.size > VIDEO_MAX_BYTES) {
       setVideoError("Pitch video must be 50 MB or smaller.");
+      videoInputRef.current?.focus();
+      return;
+    }
+
+    if (videoFile && videoDurationSec !== null && videoDurationSec > 121) {
+      setVideoError("Trim your pitch video to two minutes or remove it to submit the deck alone.");
       videoInputRef.current?.focus();
       return;
     }
@@ -408,49 +406,7 @@ export default function TeamDashboard({
         aria-labelledby="dashboard-panel"
         className={`${styles.sectionBox} p-5 sm:p-7`}
       >
-        {section === "rules" && (
-          <>
-            <h2 id="dashboard-panel" className="text-2xl font-semibold">
-              Round 1 rules and guidelines
-            </h2>
-            <div className="mt-5 grid gap-6 md:grid-cols-[.85fr_1.15fr]">
-              <div>
-                <h3 className="mb-3 font-semibold">How it works</h3>
-                <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-white/75">
-                  <li>
-                    Enter as a team of 3–4 college students and choose one
-                    problem statement.
-                  </li>
-                  <li>
-                    Submit a PDF deck of up to 12 slides in the Submission tab.
-                  </li>
-                  <li>
-                    You may include an optional two-minute video pitch to help
-                    judges distinguish otherwise similar decks.
-                  </li>
-                  <li>Round 1 takes place entirely online.</li>
-                </ul>
-                <button
-                  type="button"
-                  className={`mt-5 ${button}`}
-                  onClick={() => selectSection("problems")}
-                >
-                  Browse problem statements
-                </button>
-              </div>
-              <div className="rounded-xl border border-white/10 bg-white/[.03] p-4">
-                <h3 className="mb-3 font-semibold">
-                  What every deck must cover
-                </h3>
-                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-6 text-white/75">
-                  {checklist.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </>
-        )}
+        {section === "rules" && <RoundOneRules onBrowse={() => selectSection("problems")} buttonClassName={button} />}
         {section === "problems" && (
           <>
             <h2 id="dashboard-panel" className="text-2xl font-semibold">
@@ -986,7 +942,7 @@ export default function TeamDashboard({
                             className="max-h-44 w-full rounded-xl border border-white/10 bg-black"
                           />
                         )}
-                        {videoDurationSec !== null && videoDurationSec > 130 && (
+                        {videoDurationSec !== null && videoDurationSec > 121 && (
                           <p className="text-xs text-amber-200/90">
                             Note: this clip is longer than 2 minutes; judges
                             review up to 2 minutes per video.

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { getSiteOrigin } from "@/lib/site-origin";
 import { createClient } from "@/lib/supabase/client";
 import styles from "./mandate.module.css";
 
@@ -46,7 +47,7 @@ export default function TeamSignup() {
     try {
       const callback = new URL(
         "/business-mandate/auth/confirm",
-        process.env.NEXT_PUBLIC_SITE_URL!,
+        getSiteOrigin(window.location.origin),
       );
       const { error: signupError } = await createClient().auth.signUp({
         email: submittedEmail,

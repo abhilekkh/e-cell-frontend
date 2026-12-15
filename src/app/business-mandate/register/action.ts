@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { teamRegistrationClosed } from "@/lib/business-mandate/registration";
 import { createClient } from "@/lib/supabase/server";
 
 const schema = z.object({
@@ -20,6 +21,8 @@ export async function saveTeam(form: FormData) {
   if (!user?.email_confirmed_at || !user.email) {
     return { error: "Confirm your email and sign in before registering." };
   }
+
+  if (teamRegistrationClosed()) return { error: "Team registration has closed." };
 
   const size = Number(form.get("teamSize"));
   if (size !== 3 && size !== 4) {
@@ -53,6 +56,8 @@ export async function saveTeam(form: FormData) {
     lead_user_id: user.id,
   });
 
+  if (error?.code === "BM002") return { error: "Team registration has closed." };
+  if (error?.code === "BM003") return { error: "A member email is already registered to a different team." };
   if (error?.code === "23505") {
     return { error: "You already have a registered team." };
   }

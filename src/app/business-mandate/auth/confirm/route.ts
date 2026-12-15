@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSiteOrigin } from "@/lib/site-origin";
 import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: NextRequest) {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL!;
+  const siteUrl = getSiteOrigin(request.nextUrl.origin);
   const tokenHash = request.nextUrl.searchParams.get("token_hash");
 
   if (tokenHash && request.nextUrl.searchParams.get("type") === "email") {

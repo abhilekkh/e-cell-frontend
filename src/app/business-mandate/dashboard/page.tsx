@@ -12,6 +12,8 @@ import {
 import { roundOneSubmissionClosed } from "@/lib/business-mandate/round-one";
 import { createClient } from "@/lib/supabase/server";
 
+export const maxDuration = 60;
+
 export const metadata: Metadata = {
   title: "Team Dashboard | Business Mandate",
   description: "See your registered team and Round 1 information.",
@@ -88,6 +90,7 @@ export default async function DashboardPage({
       .from("business_mandate_round1_results")
       .select("status")
       .eq("team_id", team.id)
+      .lte("published_at", new Date().toISOString())
       .maybeSingle(),
   ]);
 
@@ -137,6 +140,8 @@ const roundOneResult = resultError
     ? resultStatus.data
     : "pending";
 
+  const serverTime = Date.now();
+
   return (
     <TeamDashboard
       teamId={team.id}
@@ -144,7 +149,8 @@ const roundOneResult = resultError
       updates={updates}
       submission={submission}
       submissionUnavailable={Boolean(submissionError)}
-      submissionsClosed={roundOneSubmissionClosed()}
+      serverTime={serverTime}
+      submissionsClosed={roundOneSubmissionClosed(serverTime)}
       roundOneResult={roundOneResult}
     >
       {registered === "1" && (

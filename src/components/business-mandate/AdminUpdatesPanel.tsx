@@ -116,10 +116,10 @@ export default function AdminUpdatesPanel({
             <p className="mt-1 text-xs text-white/60">
               Posts immediately to every team’s dashboard ({teamCount}{" "}
               {teamCount === 1 ? "team" : "teams"} · {recipientEmails.length}{" "}
-              member {recipientEmails.length === 1 ? "email" : "emails"}).{" "}
+              team lead {recipientEmails.length === 1 ? "email" : "emails"}).{" "}
               {smtpConfigured
                 ? "The announcement will also be emailed through Gmail."
-                : "Automatic email is off. To email members manually, use the BCC option below."}
+                : "Automatic email is off. To email team leads manually, use the BCC option below."}
             </p>
           </div>
         </div>
